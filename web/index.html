@@ -424,6 +424,116 @@ tbody tr.clic:hover{ background:var(--lila2); }
 .portada-caja input{ background:#0B1C30 !important; color:#EAF1FB !important; border-color:#2A3F52 !important; }
 .portada-caja input::placeholder{ color:#6E8298; }
 </style>
+<style>
+/* ======================================================================
+   Páginas nuevas del portfolio: Compras v2, Calendario de OF, Calidad/Demoras.
+   Usan los tokens --gp-* del tema oscuro (acento azul).
+   ====================================================================== */
+:root{ --gp-red:#ef5a6f; --gp-ok:#3ddc97; }
+
+/* ---------- Compras v2 (tablero con 6 pasos) ---------- */
+.cp-legend{ display:flex; flex-wrap:wrap; gap:14px; margin:0 0 16px; font-family:var(--gp-mono);
+  font-size:11px; color:var(--gp-muted); }
+.cp-leg{ display:flex; align-items:center; gap:6px; }
+.cp-leg .n,.cp-step .n{ display:inline-grid; place-content:center; width:17px; height:17px; border-radius:50%;
+  background:var(--gp-chip); border:1px solid var(--gp-chipbrd); font-size:10px; color:var(--gp-faint); }
+.cp-sub{ font-family:var(--gp-disp); color:var(--gp-muted); font-size:15px; margin:26px 0 10px; font-weight:600; }
+.cp-card{ background:var(--gp-bg2); border:1px solid var(--gp-chipbrd); border-left:4px solid var(--gp-faint);
+  border-radius:12px; padding:14px 16px; margin-bottom:12px; }
+.cp-card.ok{ border-left-color:var(--gp-accent); }
+.cp-card.pronto{ border-left-color:var(--gp-amber); }
+.cp-card.venc{ border-left-color:var(--gp-red); }
+.cp-head{ display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;
+  padding-bottom:10px; margin-bottom:6px; border-bottom:1px solid var(--gp-line); }
+.cp-spf{ font-family:var(--gp-mono); font-weight:700; color:var(--gp-accent); font-size:15px; }
+.cp-cli{ font-weight:600; color:var(--gp-ink); margin-left:8px; }
+.cp-meta{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-family:var(--gp-mono);
+  font-size:11px; color:var(--gp-muted); }
+.cp-flag{ color:var(--gp-accent); }
+.cp-bar{ width:120px; height:7px; border-radius:4px; background:var(--gp-chip); overflow:hidden;
+  border:1px solid var(--gp-chipbrd); }
+.cp-bar span{ display:block; height:100%; background:var(--gp-accent); }
+.cp-pct{ color:var(--gp-ink); font-weight:700; }
+.cp-item{ display:grid; grid-template-columns:minmax(180px,1fr) auto; gap:12px; align-items:center;
+  padding:9px 0; border-top:1px dashed var(--gp-line); }
+.cp-item:first-of-type{ border-top:none; }
+.cp-art{ color:var(--gp-ink); font-size:13.5px; }
+.cp-cant{ font-family:var(--gp-mono); color:var(--gp-muted); margin-left:8px; font-size:12px; }
+.cp-com{ font-family:var(--gp-mono); font-size:11px; color:var(--gp-muted); margin-top:3px; }
+.cp-steps{ display:flex; align-items:center; gap:2px; flex-wrap:wrap; }
+.cp-step{ display:inline-flex; align-items:center; gap:6px; padding:5px 9px; border-radius:7px;
+  background:var(--gp-chip); border:1px solid var(--gp-chipbrd); color:var(--gp-muted);
+  font-size:11px; cursor:pointer; font-family:var(--gp-mono); }
+.cp-step:hover:not(:disabled){ border-color:var(--gp-accent); color:var(--gp-ink); }
+.cp-step:disabled{ cursor:default; }
+.cp-step.on{ background:var(--gp-accsoft); border-color:rgba(76,141,255,.5); color:var(--gp-ink); }
+.cp-step.on .n{ background:var(--gp-accent); color:#06101f; border-color:var(--gp-accent); }
+.cp-arrow{ color:var(--gp-faint); font-size:13px; }
+
+/* ---------- Calendario de OF (gc-*) ---------- */
+.gc-top{ display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:16px; }
+.gc-nav{ display:flex; align-items:center; gap:8px; font-family:var(--gp-disp); }
+.gc-nav button{ width:34px; height:34px; border-radius:9px; background:var(--gp-bg2);
+  border:1px solid var(--gp-chipbrd); color:var(--gp-ink); cursor:pointer; font-size:16px; }
+.gc-nav button:hover{ border-color:var(--gp-accent); color:var(--gp-accent); }
+.gc-mes{ font-family:var(--gp-disp); font-size:20px; font-weight:700; color:var(--gp-ink); min-width:170px; text-align:center; }
+.gc-kpis{ display:flex; gap:10px; flex-wrap:wrap; margin-left:auto; }
+.gc-kpi{ background:var(--gp-chip); border:1px solid var(--gp-chipbrd); border-radius:9px; padding:8px 13px; text-align:center; }
+.gc-kpi .v{ font-size:19px; font-weight:700; color:var(--gp-ink); font-family:var(--gp-disp); }
+.gc-kpi .k{ font-family:var(--gp-mono); font-size:9.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--gp-faint); }
+.gc-kpi.alerta .v{ color:var(--gp-amber); }
+.gc-grid{ display:grid; grid-template-columns:repeat(7,1fr); gap:6px; }
+.gc-dow{ font-family:var(--gp-mono); font-size:10px; letter-spacing:.1em; text-transform:uppercase;
+  color:var(--gp-faint); text-align:center; padding-bottom:4px; }
+.gc-cell{ min-height:92px; background:var(--gp-bg2); border:1px solid var(--gp-chipbrd); border-radius:9px;
+  padding:5px 6px; display:flex; flex-direction:column; gap:3px; }
+.gc-cell.off{ background:transparent; border-color:transparent; }
+.gc-cell.hoy{ border-color:var(--gp-accent); box-shadow:0 0 0 1px var(--gp-accent) inset; }
+.gc-dnum{ font-family:var(--gp-mono); font-size:11px; color:var(--gp-faint); }
+.gc-cell.hoy .gc-dnum{ color:var(--gp-accent); font-weight:700; }
+.gc-ev{ font-size:11px; border-radius:6px; padding:2px 6px; cursor:pointer; border-left:3px solid var(--gp-faint);
+  background:var(--gp-chip); color:var(--gp-ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.gc-ev.ok{ border-left-color:var(--gp-accent); }
+.gc-ev.pronto{ border-left-color:var(--gp-amber); }
+.gc-ev.venc{ border-left-color:var(--gp-red); }
+.gc-ev.done{ text-decoration:line-through; color:var(--gp-muted); }
+.gc-ev .sp{ font-family:var(--gp-mono); font-weight:600; }
+.gc-panels{ display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:18px; }
+.gc-panel{ background:var(--gp-bg2); border:1px solid var(--gp-chipbrd); border-radius:11px; padding:12px 15px; }
+.gc-panel h3{ margin:0 0 9px; font-family:var(--gp-disp); font-size:14px; color:var(--gp-ink); }
+.gc-row{ display:flex; justify-content:space-between; gap:10px; padding:6px 0; border-top:1px dashed var(--gp-line);
+  font-size:12.5px; color:var(--gp-ink); cursor:pointer; }
+.gc-row:first-of-type{ border-top:none; }
+.gc-row .sp{ font-family:var(--gp-mono); color:var(--gp-accent); }
+.gc-row .d{ font-family:var(--gp-mono); color:var(--gp-red); }
+
+/* ---------- Calidad / Demoras (dm-*) ---------- */
+.dm-kpis{ display:flex; gap:10px; flex-wrap:wrap; margin-bottom:18px; }
+.dm-kpi{ background:var(--gp-chip); border:1px solid var(--gp-chipbrd); border-radius:10px; padding:11px 16px; min-width:118px; }
+.dm-kpi .v{ font-size:22px; font-weight:700; color:var(--gp-ink); font-family:var(--gp-disp); }
+.dm-kpi .k{ font-family:var(--gp-mono); font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--gp-faint); }
+.dm-kpi.tarde .v{ color:var(--gp-red); } .dm-kpi.ok .v{ color:var(--gp-ok); }
+.dm-chart{ background:var(--gp-bg2); border:1px solid var(--gp-chipbrd); border-radius:12px; padding:14px 16px; margin-bottom:16px; }
+.dm-chart svg{ width:100%; height:220px; display:block; }
+.dm-chart .bar{ fill:var(--gp-accsoft); stroke:rgba(76,141,255,.55); }
+.dm-chart .pct{ fill:none; stroke:var(--gp-red); stroke-width:2; }
+.dm-chart .pt{ fill:var(--gp-red); }
+.dm-chart .axis{ stroke:var(--gp-line); } .dm-chart text{ fill:var(--gp-faint); font-family:var(--gp-mono); font-size:10px; }
+.dm-table{ width:100%; border-collapse:collapse; background:var(--gp-bg2); border:1px solid var(--gp-chipbrd);
+  border-radius:12px; overflow:hidden; }
+.dm-table th,.dm-table td{ padding:9px 12px; text-align:left; font-size:12.5px; border-top:1px solid var(--gp-line); }
+.dm-table th{ font-family:var(--gp-mono); font-size:10px; letter-spacing:.08em; text-transform:uppercase;
+  color:var(--gp-faint); border-top:none; }
+.dm-table td{ color:var(--gp-ink); } .dm-table .num{ text-align:right; font-family:var(--gp-mono); }
+.dm-table tr.sel-row{ cursor:pointer; } .dm-table tr.sel-row:hover{ background:var(--gp-chip); }
+.dm-pill{ font-family:var(--gp-mono); font-size:10px; padding:2px 7px; border-radius:5px;
+  background:var(--gp-chip); border:1px solid var(--gp-chipbrd); color:var(--gp-muted); }
+.dm-pill.tarde{ color:var(--gp-red); border-color:rgba(239,90,111,.4); }
+.dm-pill.ok{ color:var(--gp-ok); border-color:rgba(61,220,151,.4); }
+.dm-pill.prev{ color:var(--gp-amber); border-color:rgba(244,169,60,.4); }
+.dm-detalle{ margin-top:16px; }
+.dm-detalle h3{ font-family:var(--gp-disp); font-size:15px; color:var(--gp-ink); margin:0 0 10px; }
+</style>
 </head>
 <body>
 
@@ -441,8 +551,10 @@ tbody tr.clic:hover{ background:var(--lila2); }
     <li><a data-pag="nueva"><span class="ix">02</span>Nueva OF</a></li>
     <li><a data-pag="enproceso"><span class="ix">03</span>OF en proceso</a></li>
     <li><a data-pag="activas"><span class="ix">04</span>OF activas</a></li>
-    <li><a data-pag="finalizadas"><span class="ix">05</span>OF finalizadas</a></li>
-    <li><a data-pag="compras"><span class="ix">06</span>Compras internas</a></li>
+    <li><a data-pag="calendario"><span class="ix">05</span>Calendario de OF</a></li>
+    <li><a data-pag="finalizadas"><span class="ix">06</span>OF finalizadas</a></li>
+    <li><a data-pag="calidad"><span class="ix">07</span>Calidad · Demoras</a></li>
+    <li><a data-pag="compras"><span class="ix">08</span>Compras internas</a></li>
   </ul>
   <div class="gp-foot"><div id="gpFootRol" style="margin-bottom:7px;">—</div><a id="gpCambiarRol">↺ Cambiar rol</a></div>
 </aside>
@@ -452,7 +564,9 @@ tbody tr.clic:hover{ background:var(--lila2); }
   <nav id="nav">
     <button data-pag="nueva" class="btn-nueva activo">+ Nueva OF</button>
     <button data-pag="activas">OF activas <span class="pastilla" id="nActivas">0</span></button>
+    <button data-pag="calendario">Calendario</button>
     <button data-pag="finalizadas">Finalizadas</button>
+    <button data-pag="calidad" id="navCalidad">Calidad</button>
     <button data-pag="compras">Compras <span class="pastilla warn2" id="nCompras" style="display:none">0</span></button>
   </nav>
   <div class="sep"></div>
@@ -477,7 +591,9 @@ tbody tr.clic:hover{ background:var(--lila2); }
   <section class="pagina" id="pag-enproceso"></section>
   <section class="pagina activa" id="pag-nueva"></section>
   <section class="pagina" id="pag-activas"></section>
+  <section class="pagina" id="pag-calendario"></section>
   <section class="pagina" id="pag-finalizadas"></section>
+  <section class="pagina" id="pag-calidad"></section>
   <section class="pagina" id="pag-compras"></section>
   <section class="pagina" id="pag-lote"></section>
   <section class="pagina" id="pag-linea"></section>
@@ -591,7 +707,9 @@ document.querySelectorAll("header nav button").forEach(b =>
     mostrar(p);
     if (p === "nueva") pantallaNueva();
     if (p === "activas") cargarOF("activas");
+    if (p === "calendario") cargarCalendario();
     if (p === "finalizadas") cargarOF("finalizadas");
+    if (p === "calidad") cargarDemoras();
     if (p === "compras") cargarCompras();
     if (p === "filtros") pantallaFiltros();
     if (p === "config") cargarConfig();
@@ -2285,40 +2403,78 @@ async function cargarResumen(){
 /* =========================================================
    COMPRAS
 ========================================================= */
+/* ===== Compras v2: tablero con seguimiento de 6 pasos por artículo ===== */
+let CP_PASOS = [];   // [[clave, etiqueta], ...] — lo manda /api/compras
+const cpUrg = d => d === null ? "" : d < 0 ? "venc" : d <= 7 ? "pronto" : "ok";
+
+function cpBarra(av){
+  return `<div class="cp-bar"><span style="width:${av.pct}%"></span></div>
+          <span class="cp-pct">${av.pct}%</span>`;
+}
+
+function cpItem(linea, it, puedeMarcar){
+  const pasos = CP_PASOS.map(([k, et], i) => {
+    const hecho = !!(it.pasos && it.pasos[k]);
+    const click = puedeMarcar
+      ? `onclick="cpPaso(${linea.linea_id}, ${it.idx}, '${k}', ${!hecho})"` : "";
+    return `<button class="cp-step ${hecho ? "on" : ""}" ${click} ${puedeMarcar ? "" : "disabled"}
+              title="${esc(et)}"><span class="n">${i + 1}</span>${esc(et)}</button>`;
+  }).join('<span class="cp-arrow">›</span>');
+  const cant = it.cantidad != null ? `${it.cantidad} ${esc(it.unidad || "u")}` : "—";
+  return `<div class="cp-item">
+    <div class="cp-art"><b>${esc(it.etiqueta || "Otro")}:</b> ${esc(it.texto)}
+      <span class="cp-cant">${cant}</span>
+      ${it.comentario ? `<div class="cp-com">${esc(it.comentario)}</div>` : ""}</div>
+    <div class="cp-steps">${pasos}</div></div>`;
+}
+
+function cpCard(lo, puedeMarcar){
+  const d = lo.fecha_entrega
+    ? Math.round((new Date(lo.fecha_entrega + "T00:00") - new Date().setHours(0,0,0,0)) / 864e5) : null;
+  const items = lo.lineas.map(l => l.items.map(it => cpItem(l, it, puedeMarcar)).join("")).join("");
+  const enviado = lo.lineas.some(l => l.enviado && l.enviado.ok);
+  return `<div class="cp-card ${cpUrg(d)}">
+    <div class="cp-head">
+      <div><span class="cp-spf">${esc(lo.lote)}</span>
+        <span class="cp-cli">${esc(lo.cliente || "")}</span></div>
+      <div class="cp-meta">
+        ${enviado ? `<span class="cp-flag">✉ enviado a Compras</span>` : ""}
+        <span>Entrega ${fecha(lo.fecha_entrega)}${d !== null ? ` · ${d < 0 ? Math.abs(d) + " d vencida" : d + " d"}` : ""}</span>
+        ${cpBarra(lo.avance)}</div>
+    </div>
+    ${items}</div>`;
+}
+
+async function cpPaso(lineaId, idx, paso, hecho){
+  try{
+    await api(`/api/linea/${lineaId}/compra/paso`, {method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({idx, paso, hecho, usuario: rol})});
+    cargarCompras();
+  }catch(e){ alert("No se pudo marcar el paso: " + e.message); }
+}
+
 async function cargarCompras(){
   const r = await api("/api/compras");
-  if (!r.lotes.length){
+  CP_PASOS = r.pasos || CP_PASOS;
+  const puedeMarcar = rol === "compras" || rol === "ingenieria";
+  if (!r.pendientes.length && !r.completados.length){
     $("#pag-compras").innerHTML = `<h2 class="titulo">Compras</h2>
-      <div class="vacio">No hay materiales marcados para compra interna.<br>
-        <span class="chico2">Producción los marca desde cada línea, en la pestaña Producción.</span></div>`;
+      <div class="vacio">No hay pedidos de compra abiertos.<br>
+        <span class="chico2">Producción arma el pedido desde cada línea (pestaña Compra interna).</span></div>`;
     return;
   }
-  const lotes = r.lotes.map(lo => {
-    const lineas = lo.lineas.map(l => `
-      <div style="padding:11px 16px; border-top:1px solid var(--borde)">
-        <div style="display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:8px">
-          <div><span class="cod">${esc(lo.lote)}-${l.nro}</span>
-            <span class="chico2"> · ${esc(l.producto || "")} · ${nn(l.cantidad)} u.</span></div>
-          <a class="chico2" href="#" onclick="verLineaOF(${l.linea_id});return false;">ver la orden →</a>
-        </div>
-        <table style="margin-top:8px"><thead><tr>
-          <th>Material a comprar</th><th class="num">Cant. OF</th></tr></thead>
-          <tbody>${l.materiales.map(m => `<tr>
-            <td><b>${esc(m.etiqueta)}:</b> ${esc(m.texto)}</td>
-            <td class="num">${nn(m.cantidad)}</td></tr>`).join("")}</tbody></table>
-        ${l.observaciones ? `<div class="campo" style="border:none; padding-left:0">
-          <div class="et">Observaciones</div><div class="va chica">${esc(l.observaciones)}</div></div>` : ""}
-        <div class="chico2" style="margin-top:4px">Marcado por ${esc(l.por || "—")}
-          ${l.fecha ? "· " + esc(l.fecha.replace("T", " ")) : ""}</div>
-      </div>`).join("");
-    return `<div class="card">
-      <h3><span>${esc(lo.lote)} — ${esc(lo.cliente || "")}</span>
-        <span class="chico2" style="color:var(--morado-claro)">Entrega ${fecha(lo.fecha_entrega)}</span></h3>
-      ${lineas}</div>`;
-  }).join("");
+  const leyenda = CP_PASOS.map(([k, et], i) =>
+    `<span class="cp-leg"><span class="n">${i + 1}</span>${esc(et)}</span>`).join("");
+  const pend = r.pendientes.map(lo => cpCard(lo, puedeMarcar)).join("");
+  const comp = r.completados.length
+    ? `<h3 class="cp-sub">Completados (últimos 30 días)</h3>
+       ${r.completados.map(lo => cpCard(lo, puedeMarcar)).join("")}` : "";
   $("#pag-compras").innerHTML = `<h2 class="titulo">Compras — pedidos internos</h2>
-    <div class="chico2" style="margin-bottom:12px">Lotes con materiales marcados para compra.
-      Siguen en OF activas; acá se ve qué hay que comprar.</div>${lotes}`;
+    <div class="chico2" style="margin-bottom:6px">Un pedido por lote. Cada artículo recorre 6 pasos;
+      Compras los va marcando. Los lotes siguen en OF activas.</div>
+    <div class="cp-legend">${leyenda}</div>
+    ${pend || `<div class="vacio">Sin pedidos pendientes.</div>`}${comp}`;
 }
 
 /* ===== Shell nuevo: cajón + Panel + OF en proceso ===== */
@@ -2384,7 +2540,9 @@ function irVista(pag){
   else if (pag === "nueva") pantallaNueva();
   else if (pag === "enproceso") cargarEnProceso();
   else if (pag === "activas") cargarOF("activas");
+  else if (pag === "calendario") cargarCalendario();
   else if (pag === "finalizadas") cargarOF("finalizadas");
+  else if (pag === "calidad") cargarDemoras();
   else if (pag === "compras") cargarCompras();
   gpCerrar();
 }
@@ -2520,6 +2678,158 @@ async function abrirEnProceso(carpeta){
 Promise.resolve(cargarResumen()).catch(() => {});
 if (rol){ aplicarModo(); irVista('panel'); }
 else { elegirRol(); }
+/* =========================================================
+   CALENDARIO DE OF  (página Calendario)
+========================================================= */
+let GC = null;
+async function cargarCalendario(dir){
+  const now = new Date();
+  if (!GC) GC = {anio: now.getFullYear(), mes: now.getMonth() + 1};
+  if (dir === "prev"){ GC.mes--; if (GC.mes < 1){ GC.mes = 12; GC.anio--; } }
+  if (dir === "next"){ GC.mes++; if (GC.mes > 12){ GC.mes = 1; GC.anio++; } }
+  const r = await api(`/api/calendario_of?anio=${GC.anio}&mes=${GC.mes}`);
+  const rs = r.resumen;
+  const MES = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto",
+               "Septiembre","Octubre","Noviembre","Diciembre"];
+  const urg = ev => ev.completo ? "ok done" : ev.dias === null ? "" :
+                    ev.dias < 0 ? "venc" : ev.dias <= 7 ? "pronto" : "ok";
+  const porDia = {};
+  r.eventos.forEach(ev => {
+    const d = parseInt(ev.fecha_entrega.slice(8, 10), 10);
+    (porDia[d] = porDia[d] || []).push(ev);
+  });
+  const primero = new Date(GC.anio, GC.mes - 1, 1);
+  const off = (primero.getDay() + 6) % 7;                 // lunes = 0
+  const dias = new Date(GC.anio, GC.mes, 0).getDate();
+  const hoy = new Date(r.hoy + "T00:00");
+  const esHoy = n => hoy.getFullYear() === GC.anio && (hoy.getMonth() + 1) === GC.mes && hoy.getDate() === n;
+  let cells = "";
+  for (let i = 0; i < off; i++) cells += `<div class="gc-cell off"></div>`;
+  for (let n = 1; n <= dias; n++){
+    const evs = (porDia[n] || []).map(ev =>
+      `<div class="gc-ev ${urg(ev)}" onclick="verLote('${esc(ev.lote)}')"
+            title="${esc(ev.cliente || "")} · ${ev.avance}% · ${esc(ev.productos || "")}">
+         <span class="sp">${esc(ev.lote)}</span> ${esc((ev.cliente || "").slice(0, 13))}</div>`).join("");
+    cells += `<div class="gc-cell ${esHoy(n) ? "hoy" : ""}"><span class="gc-dnum">${n}</span>${evs}</div>`;
+  }
+  const dow = ["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"]
+    .map(x => `<div class="gc-dow">${x}</div>`).join("");
+  const kpi = (v, k, cls = "") => `<div class="gc-kpi ${cls}"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  const panel = (titulo, filas) => `<div class="gc-panel"><h3>${titulo}</h3>
+      ${filas || `<div class="chico2" style="color:var(--gp-muted)">Nada por acá.</div>`}</div>`;
+  const venc = r.vencidas.map(ev => `<div class="gc-row" onclick="verLote('${esc(ev.lote)}')">
+      <span><span class="sp">${esc(ev.lote)}</span> ${esc(ev.cliente || "")}</span>
+      <span class="d">${Math.abs(ev.dias)} d · ${fecha(ev.fecha_entrega)}</span></div>`).join("");
+  const sinf = r.sin_fecha.map(ev => `<div class="gc-row" onclick="verLote('${esc(ev.lote)}')">
+      <span><span class="sp">${esc(ev.lote)}</span> ${esc(ev.cliente || "")}</span>
+      <span class="chico2">${ev.avance}%</span></div>`).join("");
+  $("#pag-calendario").innerHTML = `
+    <div class="gc-top">
+      <div class="gc-nav"><button onclick="cargarCalendario('prev')" aria-label="Mes anterior">‹</button>
+        <span class="gc-mes">${MES[GC.mes - 1]} ${GC.anio}</span>
+        <button onclick="cargarCalendario('next')" aria-label="Mes siguiente">›</button></div>
+      <div class="gc-kpis">
+        ${kpi(rs.total, "entregas")}${kpi(rs.hechas, "hechas")}${kpi(rs.en_curso, "en curso")}
+        ${kpi(rs.vencidas, "vencidas", rs.vencidas ? "alerta" : "")}
+        ${kpi(rs.proximas7, "≤7 días", rs.proximas7 ? "alerta" : "")}</div>
+    </div>
+    <div class="gc-grid">${dow}${cells}</div>
+    <div class="gc-panels">
+      ${panel(`Vencidas sin terminar (${r.vencidas.length})`, venc)}
+      ${panel(`Sin fecha de entrega (${r.sin_fecha.length})`, sinf)}</div>`;
+}
+
+/* =========================================================
+   CALIDAD · DEMORAS  (página Calidad)
+========================================================= */
+let DM = null, dmSoloTarde = false;
+function dmMes(mes, corto){
+  const [a, m] = mes.split("-");
+  const N = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+  return corto ? N[+m - 1] : N[+m - 1] + " " + a;
+}
+function dmChart(meses){
+  const W = 720, H = 210, padB = 26, padT = 12, padL = 30, padR = 12;
+  const n = meses.length || 1;
+  const maxT = Math.max(1, ...meses.map(m => m.total));
+  const bw = (W - padL - padR) / n;
+  const x = i => padL + bw * i + bw * 0.18, bwi = bw * 0.64;
+  const yBar = v => H - padB - (H - padB - padT) * (v / maxT);
+  const yPct = p => H - padB - (H - padB - padT) * (p / 100);
+  let bars = "", labels = "", pts = [];
+  meses.forEach((m, i) => {
+    const h = Math.max(0, (H - padB - padT) * (m.total / maxT));
+    bars += `<rect class="bar" x="${x(i).toFixed(1)}" y="${yBar(m.total).toFixed(1)}" width="${bwi.toFixed(1)}" height="${h.toFixed(1)}" rx="2"/>`;
+    const cx = (x(i) + bwi / 2).toFixed(1);
+    pts.push([cx, yPct(m.pct).toFixed(1)]);
+    labels += `<text x="${cx}" y="${H - padB + 13}" text-anchor="middle">${dmMes(m.mes, true)}</text>`;
+  });
+  const line = `<polyline class="pct" points="${pts.map(p => p.join(",")).join(" ")}"/>`;
+  const dots = pts.map(p => `<circle class="pt" cx="${p[0]}" cy="${p[1]}" r="2.6"/>`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+    <line class="axis" x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}"/>
+    ${bars}${line}${dots}${labels}
+    <text x="${padL}" y="${padT + 2}">${maxT} OF</text>
+    <text x="${W - padR}" y="${padT + 2}" text-anchor="end">% tarde</text></svg>`;
+}
+function dmDetalle(mes){
+  if (!DM) return;
+  const rows = DM.detalle[mes] || [];
+  const list = dmSoloTarde ? rows.filter(x => x.estado === "tarde") : rows;
+  const prev = ((DM.meses.find(m => m.mes === mes) || {}).fuente === "planilla");
+  const cuerpo = list.length ? list.map(x => `<tr>
+     <td><b>${esc(x.spf)}</b></td><td>${esc(x.cliente || "")}</td><td>${esc(x.productos || "")}</td>
+     <td>${fecha(x.prometida)}</td><td>${fecha(x.entregado)}</td>
+     <td class="num">${x.dias} d</td>
+     <td><span class="dm-pill ${x.estado === "tarde" ? "tarde" : "ok"}">${x.estado === "tarde" ? "tarde" : "en fecha"}</span></td></tr>`).join("")
+     : `<tr><td colspan="7" style="color:var(--gp-muted)">Sin OF ${dmSoloTarde ? "tarde " : ""}en este mes.</td></tr>`;
+  $("#dmDet").innerHTML = `<h3>Detalle · ${dmMes(mes)}</h3>
+    ${prev ? `<div class="chico2" style="color:var(--gp-amber);margin-bottom:8px">Mes previo al sistema:
+      el KPI es de la planilla anterior; estas OF se listan pero no suman al total del mes.</div>` : ""}
+    <label class="chico2" style="display:inline-flex;gap:6px;align-items:center;margin-bottom:8px;cursor:pointer">
+      <input type="checkbox" ${dmSoloTarde ? "checked" : ""}
+        onchange="dmSoloTarde=this.checked;dmDetalle('${mes}')"> Solo tarde</label>
+    <table class="dm-table"><thead><tr><th>OF</th><th>Cliente</th><th>Productos</th><th>Prometida</th>
+      <th>Entregada</th><th class="num">Demora</th><th>Estado</th></tr></thead><tbody>${cuerpo}</tbody></table>`;
+}
+async function cargarDemoras(){
+  let r;
+  try { r = await api("/api/demoras?meses=12"); }
+  catch(e){
+    $("#pag-calidad").innerHTML = `<h2 class="titulo">Calidad · Demoras</h2>
+      <div class="vacio">Esta sección no está disponible para el rol Compras.</div>`;
+    return;
+  }
+  DM = r;
+  const t = r.totales;
+  const kpi = (v, k, cls = "") => `<div class="dm-kpi ${cls}"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  const kpis = kpi(t.total, "entregas (12m)") + kpi(t.en_fecha, "en fecha", "ok") + kpi(t.tarde, "tarde", "tarde")
+    + kpi(t.pct + "%", "% con demora", t.pct > 0 ? "tarde" : "")
+    + kpi(r.sin_datos.sin_entregado + r.sin_datos.sin_prometida, "sin fecha")
+    + kpi(r.abiertas_vencidas.length, "abiertas vencidas", r.abiertas_vencidas.length ? "tarde" : "");
+  const filas = r.meses.map(m => {
+    const prev = m.fuente === "planilla";
+    return `<tr class="sel-row" onclick="dmDetalle('${m.mes}')">
+      <td>${dmMes(m.mes)} ${prev ? '<span class="dm-pill prev">previo</span>' : ''}</td>
+      <td class="num">${m.total}</td><td class="num">${m.en_fecha}</td>
+      <td class="num">${m.tarde}</td><td class="num"><b>${m.pct}%</b></td></tr>`;
+  }).join("");
+  const abiertas = r.abiertas_vencidas.length ? `<div class="dm-detalle"><h3>OF abiertas pasadas de fecha</h3>
+     <table class="dm-table"><thead><tr><th>OF</th><th>Cliente</th><th>Prometida</th><th class="num">Atraso</th></tr></thead>
+     <tbody>${r.abiertas_vencidas.map(o => `<tr onclick="verLote('${esc(o.spf)}')" class="sel-row">
+        <td><b>${esc(o.spf)}</b></td><td>${esc(o.cliente || "")}</td>
+        <td>${fecha(o.prometida)}</td><td class="num" style="color:var(--gp-red)">${o.dias} d</td></tr>`).join("")}</tbody></table></div>` : "";
+  $("#pag-calidad").innerHTML = `<h2 class="titulo">Calidad · Demoras de entrega</h2>
+    <div class="chico2" style="margin-bottom:14px">Entrega a tiempo por mes. Una OF es <b>tarde</b> si se
+      completa ${r.umbral} días o más después de la fecha prometida. Los meses anteriores al sistema se
+      cargan de la planilla previa.</div>
+    <div class="dm-kpis">${kpis}</div>
+    <div class="dm-chart">${dmChart(r.meses)}</div>
+    <table class="dm-table"><thead><tr><th>Mes</th><th class="num">Entregas</th><th class="num">En fecha</th>
+      <th class="num">Tarde</th><th class="num">% demora</th></tr></thead><tbody>${filas}</tbody></table>
+    <div id="dmDet" class="dm-detalle"></div>${abiertas}`;
+  if (r.meses.length) dmDetalle(r.meses[r.meses.length - 1].mes);
+}
 </script>
 </body>
 </html>
