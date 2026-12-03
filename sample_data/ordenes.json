@@ -1,63 +1,139 @@
 [
   {
-    "lote": "SPF-1401", "cliente": "NORTHWIND BREWING", "vendedor": "Alex Rivera",
-    "fecha_oc": "2026-06-02", "fecha_entrega": "2026-07-17",
+    "lote": "SPF-1388", "cliente": "BLUE RIDGE PAPER", "vendedor": "Alex Rivera",
+    "oc_dias": 75, "entrega_dias": -22,
     "lineas": [
-      {"codigo": "SP1024", "cantidad": 12, "estado": "finalizada"},
-      {"codigo": "SP1150", "cantidad": 8, "estado": "finalizada"}
+      {"codigo": "SP1227", "cantidad": 30, "estado": "finalizada", "fin_dias": 10}
     ]
   },
   {
-    "lote": "SPF-1402", "cliente": "CASCADE POWER", "vendedor": "Sam Carter",
-    "fecha_oc": "2026-06-10", "fecha_entrega": "2026-07-25",
+    "lote": "SPF-1401", "cliente": "NORTHWIND BREWING", "vendedor": "Sam Carter",
+    "oc_dias": 95, "entrega_dias": -40,
     "lineas": [
-      {"codigo": "SP1673", "cantidad": 6, "estado": "finalizada"}
+      {"codigo": "SP1024", "cantidad": 12, "estado": "finalizada", "fin_dias": 42},
+      {"codigo": "SP1150", "cantidad": 8, "estado": "finalizada", "fin_dias": 41}
     ]
   },
   {
-    "lote": "SPF-1418", "cliente": "DELTA CHEMICALS", "vendedor": "Diego Torres",
-    "fecha_oc": "2026-07-01", "fecha_entrega": "2026-08-15",
+    "lote": "SPF-1402", "cliente": "CASCADE POWER", "vendedor": "Diego Torres",
+    "oc_dias": 110, "entrega_dias": -55,
     "lineas": [
-      {"codigo": "SP2022", "cantidad": 4, "estado": "en_produccion"},
-      {"codigo": "SP2678", "cantidad": 2, "estado": "pendiente"}
+      {"codigo": "SP1673", "cantidad": 6, "estado": "finalizada", "fin_dias": 46}
     ]
   },
   {
-    "lote": "SPF-1425", "cliente": "MERIDIAN DAIRY", "vendedor": "Luca Moretti",
-    "fecha_oc": "2026-07-14", "fecha_entrega": "2026-08-28",
+    "lote": "SPF-1410", "cliente": "MERIDIAN DAIRY", "vendedor": "Luca Moretti",
+    "oc_dias": 85, "entrega_dias": -33,
     "lineas": [
-      {"codigo": "SP1227", "cantidad": 20, "estado": "en_produccion"},
-      {"codigo": "SP2500", "cantidad": 15, "estado": "en_produccion"}
+      {"codigo": "SP2500", "cantidad": 15, "estado": "finalizada", "fin_dias": 34}
     ]
   },
   {
-    "lote": "SPF-1433", "cliente": "AURORA PHARMA", "vendedor": "Nils Becker",
-    "fecha_oc": "2026-07-28", "fecha_entrega": "2026-09-11",
+    "lote": "SPF-1419", "cliente": "AURORA PHARMA", "vendedor": "Nils Becker",
+    "oc_dias": 70, "entrega_dias": -18,
     "lineas": [
-      {"codigo": "SP1449", "cantidad": 10, "estado": "pausada"}
+      {"codigo": "SP1449", "cantidad": 10, "estado": "finalizada", "fin_dias": 8}
     ]
   },
   {
-    "lote": "SPF-1440", "cliente": "VULCAN STEEL", "vendedor": "Diego Torres",
-    "fecha_oc": "2026-08-05", "fecha_entrega": "2026-09-19",
+    "lote": "SPF-1428", "cliente": "DELTA CHEMICALS", "vendedor": "Diego Torres",
+    "oc_dias": 60, "entrega_dias": -13,
     "lineas": [
-      {"codigo": "SP1767", "cantidad": 6, "estado": "pendiente"},
-      {"codigo": "SP2833", "cantidad": 9, "estado": "pendiente"}
+      {"codigo": "SP2022", "cantidad": 4, "estado": "finalizada", "fin_dias": 14}
     ]
   },
   {
-    "lote": "SPF-1447", "cliente": "TITAN CEMENT", "vendedor": "Alex Rivera",
-    "fecha_oc": "2026-08-18", "fecha_entrega": "2026-10-02",
+    "lote": "SPF-1435", "cliente": "IRONGATE FORGE", "vendedor": "Luca Moretti",
+    "oc_dias": 65, "entrega_dias": -15,
     "lineas": [
-      {"codigo": "SP2737", "cantidad": 14, "estado": "pendiente"},
-      {"codigo": "SP1949", "cantidad": 7, "estado": "pendiente"}
+      {"codigo": "SP2022", "cantidad": 5, "estado": "en_produccion", "procesos": ["nucleo"]}
     ]
   },
   {
-    "lote": "SPF-1451", "cliente": "HARBOR FOODS", "vendedor": "Sam Carter",
-    "fecha_oc": "2026-08-26", "fecha_entrega": "2026-10-10",
+    "lote": "SPF-1448", "cliente": "SUMMIT MINING", "vendedor": "Diego Torres",
+    "oc_dias": 40, "entrega_dias": -1,
     "lineas": [
-      {"codigo": "SP1024", "cantidad": 18, "estado": "pendiente"}
+      {"codigo": "SP2833", "cantidad": 9, "estado": "en_produccion", "procesos": ["tapas", "nucleo"]}
+    ],
+    "compra": {"nro": 1, "por": "Producción — M. Díaz",
+      "obs": "Urgente, el lote ya está pasado de fecha.",
+      "items": [
+        {"clave": "medio", "cantidad": 9, "unidad": "u", "comentario": "Punzonado 350 g/m²",
+         "pasos": ["cotizado", "proveedor", "oc", "factura", "pago"]},
+        {"clave": "tapa", "cantidad": 18, "unidad": "u", "comentario": "Mecanizadas de aluminio",
+         "pasos": ["cotizado", "proveedor", "oc", "factura", "pago", "planta"]}
+      ]}
+  },
+  {
+    "lote": "SPF-1455", "cliente": "HARBOR FOODS", "vendedor": "Sam Carter",
+    "oc_dias": 50, "entrega_dias": 1,
+    "lineas": [
+      {"codigo": "SP1150", "cantidad": 18, "estado": "finalizada", "fin_dias": 2}
+    ]
+  },
+  {
+    "lote": "SPF-1456", "cliente": "VULCAN STEEL", "vendedor": "Alex Rivera",
+    "oc_dias": 48, "entrega_dias": -2,
+    "lineas": [
+      {"codigo": "SP2737", "cantidad": 9, "estado": "finalizada", "fin_dias": 1}
+    ],
+    "compra": {"nro": 1, "por": "Producción — J. Pérez",
+      "obs": "Pedido completo, llegó todo.",
+      "items": [
+        {"clave": "medio", "cantidad": 9, "unidad": "u", "comentario": "Papel celulósico para fluidos",
+         "pasos": ["cotizado", "proveedor", "oc", "factura", "pago", "planta"]}
+      ]}
+  },
+  {
+    "lote": "SPF-1460", "cliente": "TITAN CEMENT", "vendedor": "Luca Moretti",
+    "oc_dias": 30, "entrega_dias": 4,
+    "lineas": [
+      {"codigo": "SP1949", "cantidad": 7, "estado": "en_produccion", "procesos": ["tapas"]}
+    ],
+    "compra": {"nro": 1, "por": "Producción — M. Díaz",
+      "obs": "Falta stock del papel; el resto está.",
+      "items": [
+        {"clave": "medio", "cantidad": 45, "unidad": "m2", "comentario": "Papel polyester 100%",
+         "pasos": ["cotizado", "proveedor"]},
+        {"clave": "tapa", "cantidad": 14, "unidad": "u", "comentario": "",
+         "pasos": ["cotizado"]}
+      ]}
+  },
+  {
+    "lote": "SPF-1462", "cliente": "ORION GLASS", "vendedor": "Nils Becker",
+    "oc_dias": 25, "entrega_dias": 12,
+    "lineas": [
+      {"codigo": "SP2678", "cantidad": 3, "estado": "pendiente"},
+      {"codigo": "SP1767", "cantidad": 6, "estado": "en_produccion", "procesos": ["nucleo"]}
+    ],
+    "compra": {"nro": 2, "por": "Producción — J. Pérez",
+      "obs": "",
+      "items": [
+        {"clave": "medio", "cantidad": 6, "unidad": "u", "comentario": "Bolsa de carbón activado",
+         "pasos": ["cotizado"]},
+        {"clave": "nucleo", "cantidad": 6, "unidad": "u", "comentario": "Galvanizada desplegado",
+         "pasos": []}
+      ]}
+  },
+  {
+    "lote": "SPF-1466", "cliente": "LAKESIDE FOODS", "vendedor": "Sam Carter",
+    "oc_dias": 20, "entrega_dias": 20,
+    "lineas": [
+      {"codigo": "SP1024", "cantidad": 14, "estado": "pendiente"}
+    ]
+  },
+  {
+    "lote": "SPF-1470", "cliente": "GRANITE POWER", "vendedor": "Alex Rivera",
+    "oc_dias": 15, "entrega_dias": 26,
+    "lineas": [
+      {"codigo": "SP2500", "cantidad": 10, "estado": "pendiente"}
+    ]
+  },
+  {
+    "lote": "SPF-1472", "cliente": "STOCK", "vendedor": "Alex Rivera",
+    "oc_dias": 10, "entrega_dias": null,
+    "lineas": [
+      {"codigo": "SP1949", "cantidad": 20, "estado": "pendiente"}
     ]
   }
 ]

@@ -16,7 +16,7 @@ Login (generated on first run): ingenieria / produccion / compras  —  password
 
 import json
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta, date
 from pathlib import Path
 
 import reglas as R
@@ -28,7 +28,40 @@ BASE = DATOS / "sistema_of.db"
 ESQUEMA = AQUI / "esquema.sql"
 MUESTRA = AQUI / "sample_data"
 EN_PROCESO = DATOS / "en_proceso"
-AHORA = datetime.now().isoformat(timespec="seconds")
+HOY = datetime.now()
+AHORA = HOY.isoformat(timespec="seconds")
+
+# Seguimiento de compra (6 pasos) y demoras — mismos nombres que app.py.
+CP_PASOS = ["cotizado", "proveedor", "oc", "factura", "pago", "planta"]
+DEMORA_UMBRAL = 3
+MAT_LABEL = {"medio": "Medio filtrante", "medio_2": "Medio filtrante 2", "medio_3": "Medio filtrante 3",
+             "nucleo": "Material del núcleo", "nucleo_int": "Material del núcleo interm.",
+             "jaula": "Material de la jaula", "tapa": "Tapa", "tapa_2": "Tapa 2",
+             "adhesivo": "Adhesivo", "sello": "Sello / junta", "sello_2": "Sello / junta 2"}
+# KPI mensual de la planilla previa (FICTICIO en el portfolio): (mes, en_fecha, tarde).
+DEMORA_HISTORICO_PREVIO = [
+    ("2026-05", 14, 5), ("2026-06", 11, 7), ("2026-07", 16, 4), ("2026-08", 9, 9),
+    ("2026-09", 19, 3), ("2026-10", 17, 6), ("2026-11", 20, 4),
+]
+
+
+def _dia(delta):
+    return (HOY + timedelta(days=delta)).date().isoformat()
+
+
+def _ts(delta):
+    """Un momento del dia 'delta' dias desde hoy (para el historial de finalizacion)."""
+    return (HOY + timedelta(days=delta)).replace(hour=15, minute=0, second=0,
+                                                 microsecond=0).isoformat(timespec="seconds")
+
+
+def _mat_texto(g, clave):
+    return {"medio": g.get("medio"), "medio_2": g.get("medio_2"), "medio_3": g.get("medio_3"),
+            "nucleo": g.get("nucleo_material") or g.get("nucleo_crudo"),
+            "nucleo_int": g.get("nucleo_int_material") or g.get("nucleo_int_crudo"),
+            "jaula": g.get("jaula_material") or g.get("jaula_crudo"),
+            "tapa": g.get("tapa"), "tapa_2": g.get("tapa_2"), "adhesivo": g.get("adhesivo"),
+            "sello": g.get("sello"), "sello_2": g.get("sello_2")}.get(clave) or clave
 
 
 def como_dict(fila):
@@ -56,30 +89,99 @@ def cargar_productos(con, reg):
 
 
 def cargar_ordenes(con, reg):
+    """Carga los lotes/lineas de muestra. Las fechas vienen como OFFSETS en dias
+    respecto de HOY (oc_dias, entrega_dias) para que la demo siempre se vea 'viva'.
+    Las lineas finalizadas dejan una fila de historial con su fecha de finalizacion
+    (fin_dias), que es lo que usa el informe de demoras."""
     ordenes = json.loads((MUESTRA / "ordenes.json").read_text(encoding="utf-8"))
     n_lineas = 0
     for o in ordenes:
+        fecha_oc = _dia(-abs(o.get("oc_dias", 45)))
+        ed = o.get("entrega_dias")
+        fecha_entrega = _dia(ed) if ed is not None else None
         con.execute("""INSERT INTO lote
             (codigo, cliente, fecha_oc, fecha_entrega, vendedor, creado)
             VALUES (?,?,?,?,?,?)""",
-            (o["lote"], o.get("cliente"), o.get("fecha_oc"),
-             o.get("fecha_entrega"), o.get("vendedor"), AHORA))
+            (o["lote"], o.get("cliente"), fecha_oc, fecha_entrega, o.get("vendedor"), fecha_oc))
+
+        comp = o.get("compra")
         for i, ln in enumerate(o["lineas"], start=1):
             codigo = ln["codigo"]
             # la linea CONGELA la ficha del producto tal como esta al lanzarla
             fila = con.execute("SELECT * FROM producto WHERE codigo=?", (codigo,)).fetchone()
             congelado = como_dict(fila) if fila else {"codigo": codigo}
-            con.execute("""INSERT INTO linea
+            estado = ln.get("estado", "pendiente")
+
+            # procesos tildados (para que el % de avance de produccion no sea 0)
+            procesos = {b: {"por": "demo", "fecha": AHORA} for b in ln.get("procesos", [])}
+
+            # pedido de compra v2 (si el lote lo trae en esta linea)
+            compra_json = None
+            if comp and comp.get("nro") == i:
+                items = []
+                for it in comp.get("items", []):
+                    clave, done = it["clave"], set(it.get("pasos", []))
+                    items.append({
+                        "clave": clave, "etiqueta": MAT_LABEL.get(clave, "Otro"),
+                        "texto": it.get("comentario") or _mat_texto(congelado, clave),
+                        "cantidad": it.get("cantidad"), "unidad": it.get("unidad", "u"),
+                        "comentario": it.get("comentario", ""),
+                        "pasos": {k: (AHORA if k in done else None) for k in CP_PASOS},
+                        "pasos_por": {k: "Compras" for k in done}})
+                compra_json = json.dumps({"items": items, "observaciones": comp.get("obs", ""),
+                                          "por": comp.get("por"), "fecha": AHORA, "enviado": None},
+                                         ensure_ascii=False)
+
+            fin_ts = _ts(-abs(ln["fin_dias"])) if (estado == "finalizada" and ln.get("fin_dias") is not None) else None
+            cur = con.execute("""INSERT INTO linea
                 (lote_codigo, nro, producto_codigo, cantidad, estado, datos_json,
-                 reglas_version, creado, actualizado)
-                VALUES (?,?,?,?,?,?,?,?,?)""",
-                (o["lote"], i, codigo, ln.get("cantidad"),
-                 ln.get("estado", "pendiente"),
+                 reglas_version, procesos_json, compra_json, creado, actualizado)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                (o["lote"], i, codigo, ln.get("cantidad"), estado,
                  json.dumps(congelado, ensure_ascii=False), reg.version,
-                 AHORA, AHORA))
+                 json.dumps(procesos, ensure_ascii=False) if procesos else None,
+                 compra_json, fecha_oc, fin_ts or AHORA))
+            if fin_ts:
+                con.execute("""INSERT INTO historial
+                    (fecha, usuario, entidad, entidad_id, campo, valor_anterior, valor_nuevo, nota)
+                    VALUES (?,?,?,?,?,?,?,?)""",
+                    (fin_ts, "demo", "linea", str(cur.lastrowid), "estado",
+                     "en_produccion", "finalizada", "Finalizada (demo)"))
             n_lineas += 1
     con.commit()
     return len(ordenes), n_lineas
+
+
+def calcular_demoras(con):
+    """Igual que _actualizar_demora_lote de app.py: entregado = finalizacion de la
+    ULTIMA linea del lote; demora = entregado - fecha prometida; tarde si >= umbral."""
+    n = 0
+    for (codigo,) in con.execute("SELECT codigo FROM lote").fetchall():
+        lo = con.execute("SELECT fecha_entrega FROM lote WHERE codigo=?", (codigo,)).fetchone()
+        lineas = con.execute("SELECT id, estado FROM linea WHERE lote_codigo=?", (codigo,)).fetchall()
+        entregado = None
+        if lineas and all(l["estado"] == "finalizada" for l in lineas):
+            ids = [str(l["id"]) for l in lineas]
+            fechas = [r[0] for r in con.execute(
+                f"""SELECT MAX(fecha) FROM historial WHERE entidad='linea' AND campo='estado'
+                    AND valor_nuevo='finalizada' AND entidad_id IN ({",".join("?" * len(ids))})
+                    GROUP BY entidad_id""", ids)]
+            if len(fechas) == len(ids) and all(fechas):
+                entregado = max(fechas)
+        dias = estado = None
+        if entregado and lo["fecha_entrega"]:
+            dias = (date.fromisoformat(entregado[:10]) - date.fromisoformat(lo["fecha_entrega"][:10])).days
+            estado = "tarde" if dias >= DEMORA_UMBRAL else "en_fecha"
+        con.execute("UPDATE lote SET entregado_en=?, demora_dias=?, demora_estado=? WHERE codigo=?",
+                    (entregado, dias, estado, codigo))
+        n += 1
+    # KPI mensual de meses anteriores al sistema (planilla previa, ficticio)
+    for mes, ef, ta in DEMORA_HISTORICO_PREVIO:
+        con.execute("""INSERT OR IGNORE INTO demora_historico
+            (mes, en_fecha, tarde, fuente, nota, actualizado) VALUES (?,?,?,?,?,?)""",
+            (mes, ef, ta, "planilla", "Planilla previa de calidad", AHORA))
+    con.commit()
+    return n
 
 
 def indexar_busqueda(con):
@@ -130,6 +232,7 @@ def main():
     n_moldes = importar_moldes(con, reg)
     n_prod = cargar_productos(con, reg)
     n_lotes, n_lineas = cargar_ordenes(con, reg)
+    n_dem = calcular_demoras(con)
     indexar_busqueda(con)
     con.close()
     n_proc = crear_en_proceso()
@@ -138,6 +241,7 @@ def main():
     print(f"  productos         {n_prod}")
     print(f"  lotes             {n_lotes}")
     print(f"  lineas            {n_lineas}")
+    print(f"  demoras calc.     {n_dem}")
     print(f"  OF en proceso     {n_proc}")
     print("-" * 64)
     print(f"  Base: {BASE}")
