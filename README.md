@@ -1,6 +1,6 @@
 # GASPI — Manufacturing orders & a data-driven engineering rules engine
 
-![GASPI — panel principal](docs/gaspi.jpg)
+![GASPI — home panel](docs/gaspi.jpg)
 
 > The home view: GASPI at the center, with manufacturing orders in process,
 > active and finished, plus internal purchasing requests.
@@ -44,11 +44,15 @@ GASPI does three things:
    height and material consumption, and **always returns why** (which formula,
    which parameters), so an engineer can trust or correct it.
 3. **Runs the shop floor** — manufacturing orders with per-line state
-   (pending → in production → paused → finished), a cut optimizer, an internal
-   purchasing view, and a comment/proposal loop between Production and
-   Engineering. Every technical value is **frozen** into the order when it is
-   launched, so a later edit to the product sheet never silently changes an
-   order already in production.
+   (pending → in production → paused → finished), a cut optimizer, a
+   comment/proposal loop between Production and Engineering, and three
+   operational views built on top: a **production calendar** of upcoming
+   deliveries, an internal **purchasing board** that tracks each item through
+   six steps, and an **on-time-delivery report** (delays) that replaces a
+   quality spreadsheet. Every technical value is **frozen** into the order when
+   it is launched, so a later edit to the product sheet never silently changes
+   an order already in production. Engineering can also **override any
+   calculated development by hand** without losing the computed value.
 
 ## How it works
 
@@ -59,7 +63,9 @@ flowchart LR
   B --> V["Human validation<br/>confirm / correct"]
   V --> P[("SQLite<br/>sistema_of.db")]
   E --> P
-  P --> O["Manufacturing orders<br/>state · cut optimizer · purchasing"]
+  P --> O["Manufacturing orders<br/>per-line state · cut optimizer"]
+  O --> PUR["Purchasing board<br/>6-step tracking · mail"]
+  O --> CAL["Delivery calendar<br/>+ on-time (delays) report"]
   ARIANA["ARIANA<br/>(order intake)"] -.->|make-to-order| P
 ```
 
@@ -76,6 +82,20 @@ flowchart LR
   Each field it returns carries its origin and a confidence level.
 - **Human-in-the-loop everywhere.** Nothing read from a drawing is saved on its
   own; nothing calculated overrides what a person confirmed.
+
+## Screens
+
+Production-facing views, all running on the generated demo data:
+
+| Production calendar | On-time delivery (delays) |
+| :--: | :--: |
+| ![Delivery calendar](docs/calendario.jpg) | ![On-time delivery report](docs/demoras.jpg) |
+| Deliveries by month, colour-coded by urgency; finished lots are struck through, with overdue and no-date panels below. | Per-month on-time %, an inline chart, and a drill-down; months before GASPI are read from the previous spreadsheet. |
+
+**Internal purchasing** — each requested item is followed through six steps
+(quoted → supplier → PO issued → invoice → paid → on site):
+
+![Purchasing board](docs/compras.jpg)
 
 ## Tech stack
 
@@ -108,15 +128,19 @@ Login (generated on first run): **ingenieria** / **produccion** / **compras** �
 password **changeme**.
 
 `seed_demo.py` loads the molde tables from `reglas.yaml` through the **real**
-engine, then inserts 12 fictional filter-cartridge product sheets and 8
-manufacturing orders. Open a product to see the calculated developments with
-their explanations, or an order to see its frozen technical data, the cut
-optimizer and the per-line state.
+engine, then inserts 12 fictional filter-cartridge product sheets and a set of
+manufacturing orders in different states — finished on time and late, in
+production, overdue and upcoming — with delivery dates anchored to *today* so
+the calendar and the delays report always look live. Open a product to see the
+calculated developments with their explanations, or an order to see its frozen
+technical data, the cut optimizer and the per-line state. Use the side drawer
+(**Menú**, top-left) to reach the **Calendar**, **Quality · Delays** and
+**Purchasing** views.
 
 ## Repository layout
 
 ```
-app.py             FastAPI server: search, product sheet, orders, cut optimizer, purchasing, comments
+app.py             FastAPI server: search, product sheet, orders, delivery calendar, delays report, cut optimizer, 6-step purchasing, comments
 reglas.yaml        THE RULES: parameters, formulas, molde tables, filter media, synonyms, validations
 reglas.py          Rules engine: executes reglas.yaml (no formula written in Python) + cut optimizer
 lector.py          Reads a drawing PDF by geometry; returns each field with origin + confidence
@@ -125,7 +149,8 @@ importar.py        One-time legacy migration (reference; not used by the demo)
 mailer.py          Optional e-mail notifications (SMTP) — dormant until configured
 seed_demo.py       One-command demo: builds the DB from sample_data/
 sample_data/       Fictional products, orders and in-process jobs for the demo
-web/index.html     Server-rendered single-page UI (per-line tabs: General, Seals, Others, Metallurgy, Media, Purchasing, Production)
+web/index.html     Server-rendered single-page UI (drawer pages: Calendar, Quality · Delays, Purchasing board; per-line tabs: General, Seals, Others, Metallurgy, Media, Purchasing, Production)
+docs/              Screenshots used by this README
 ```
 
 ## Notes
@@ -138,9 +163,16 @@ web/index.html     Server-rendered single-page UI (per-line tabs: General, Seals
   part of this repo (see `.gitignore`). The intake pipeline, the rules engine
   and the whole UI are fully runnable from the sample data.
 - **E-mail notifications** (`mailer.py`) — when an order is sent to production,
-  the team is notified by e-mail (SMTP, with retry and draft-on-failure). It is
-  **dormant** until `datos/notificaciones.json` is configured, so the demo never
-  sends anything; the credentials file is git-ignored.
+  and when Production files a purchase request, the team is notified by e-mail
+  (SMTP, with retry and draft-on-failure); the message carries a **direct link
+  to the order** (`base_url`). It is **dormant** until `datos/notificaciones.json`
+  is configured, so the demo never sends anything; the credentials file is
+  git-ignored (a `.ejemplo` template is included).
+- **The on-time-delivery figures for months before the system are fictional.**
+  The mechanism is real — earlier months are read from a "previous spreadsheet"
+  table and newer months are computed live — but the numbers in this portfolio
+  are made up; they would otherwise reveal the company's real delivery
+  performance.
 - **Per-medium support** — a filter can carry several filtration media, each with
   its own form (pleated or rolled) and its own development formula; seals are read
   per end (upper/lower).
