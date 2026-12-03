@@ -108,10 +108,30 @@ CREATE TABLE IF NOT EXISTS lote (
     fecha_entrega       TEXT,               -- por defecto fecha_oc + 45 dias, editable
     vendedor            TEXT,
     observaciones       TEXT,
+    -- Demoras de entrega (registro de demoras productivas)
+    entregado_en        TEXT,               -- fecha de finalizacion de la ultima linea del lote
+    demora_dias         INTEGER,            -- entregado - fecha_entrega prometida (dias corridos)
+    demora_estado       TEXT,               -- en_fecha | tarde | NULL
+    demora_excluir      INTEGER DEFAULT 0,  -- 1 = fuera del informe (pruebas / ejemplos)
+    demora_nota         TEXT,
     creado              TEXT
 );
 
 CREATE INDEX IF NOT EXISTS ix_lote_cliente ON lote(cliente);
+
+
+-- -----------------------------------------------------------------------------
+--  DEMORA_HISTORICO - KPI mensual de meses anteriores al sistema (planilla previa).
+--  Para esos meses el informe usa estos numeros y no cuenta las OF del sistema.
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS demora_historico (
+    mes                 TEXT PRIMARY KEY,   -- AAAA-MM
+    en_fecha            INTEGER NOT NULL,
+    tarde               INTEGER NOT NULL,
+    fuente              TEXT,
+    nota                TEXT,
+    actualizado         TEXT
+);
 
 
 -- -----------------------------------------------------------------------------
