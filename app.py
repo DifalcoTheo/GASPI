@@ -19,11 +19,11 @@ import re
 import shutil
 import socket
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date
 from pathlib import Path
 
 import pymupdf
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -58,11 +58,35 @@ def _migrar():
         for col in ("vueltas_2", "vueltas_3", "q_2", "q_3", "hp_2", "hp_3"):
             if col not in pcols:
                 con.execute(f"ALTER TABLE producto ADD COLUMN {col} REAL")
+        # Demoras (registro de demoras productivas): se guardan en el lote al terminar
+        # el ultimo item. entregado_en = fecha de finalizacion de la ultima linea;
+        # demora_dias = entregado - fecha_entrega prometida; demora_estado = en_fecha | tarde.
+        lcols = [r[1] for r in con.execute("PRAGMA table_info(lote)")]
+        for col, tipo in (("entregado_en", "TEXT"), ("demora_dias", "INTEGER"), ("demora_estado", "TEXT"),
+                          ("demora_excluir", "INTEGER DEFAULT 0"), ("demora_nota", "TEXT")):
+            if col not in lcols:
+                con.execute(f"ALTER TABLE lote ADD COLUMN {col} {tipo}")
+        # Meses anteriores al sistema: KPI mensual tal como quedo en la planilla previa
+        # (en_fecha / tarde por mes). Para esos meses el informe toma estos numeros
+        # y no cuenta las OF del sistema (que serian un subconjunto).
+        con.execute("""CREATE TABLE IF NOT EXISTS demora_historico (
+            mes TEXT PRIMARY KEY, en_fecha INTEGER NOT NULL, tarde INTEGER NOT NULL,
+            fuente TEXT, nota TEXT, actualizado TEXT)""")
+        for mes, ef, ta in DEMORA_HISTORICO_PREVIO:
+            con.execute("INSERT OR IGNORE INTO demora_historico(mes,en_fecha,tarde,fuente,nota,actualizado) VALUES (?,?,?,?,?,?)",
+                        (mes, ef, ta, "planilla", "Planilla previa de calidad", datetime.now().isoformat(timespec="seconds")))
         con.commit()
         con.close()
     except sqlite3.Error:
         pass
 
+
+# Meses anteriores al sistema, cargados una sola vez (INSERT OR IGNORE) y luego
+# corregibles desde la pantalla. FICTICIO en esta version de portfolio.
+DEMORA_HISTORICO_PREVIO = [
+    ("2026-05", 14, 5), ("2026-06", 11, 7), ("2026-07", 16, 4), ("2026-08", 9, 9),
+    ("2026-09", 19, 3), ("2026-10", 17, 6), ("2026-11", 20, 4),
+]
 
 _migrar()
 
@@ -539,6 +563,26 @@ def molde_de_texto(texto):
     return float(m.group(1).replace(",", ".")) if m else None
 
 
+def _aplicar_manual(item, manual):
+    """Si Ingenieria cargo el desarrollo a mano ('<pieza>_desarrollo_manual' en
+    datos_json), ese valor pisa al calculado. El calculado no se pierde: queda
+    en item['calculado'] y en el detalle, para poder volver atras (vacio =
+    se calcula solo)."""
+    if manual is None or str(manual).strip() == "":
+        return item
+    try:
+        m = round(float(str(manual).replace(",", ".")), 1)
+    except (TypeError, ValueError):
+        return item
+    calc_prev = item.get("valor")
+    item["calculado"] = calc_prev
+    item["manual"] = True
+    item["valor"] = m
+    item["detalle"] = ("Cargado a mano" +
+                       (f" (calculado: {calc_prev:g} mm)" if calc_prev else " (no se calculaba)"))
+    return item
+
+
 def calcular_dict(d, reg):
     """Igual que calcular(), pero sobre un dict en vez de una fila."""
     calc = {}
@@ -570,6 +614,7 @@ def calcular_dict(d, reg):
                                      vueltas=d.get("vueltas" + suf))
         calc[mk] = {"valor": round(v, 1) if v else None, "detalle": expl,
                     "forma": forma, "sobre": d.get(mk + "_sobre")}
+        _aplicar_manual(calc[mk], d.get(mk + "_desarrollo_manual"))
 
     # Altura de CADA estructura: la mas alta (principal) lleva la altura base;
     # las demas, 1 mm menos. Cual es la mas alta lo deciden las reglas de altura.
@@ -593,6 +638,7 @@ def calcular_dict(d, reg):
         item = {"valor": round(v, 1) if v else None, "detalle": expl,
                 "altura": alt_pieza,
                 "principal": (alturas.get(prefijo) or {}).get("principal", False)}
+        _aplicar_manual(item, d.get(f"{prefijo}_desarrollo_manual"))
         # etiqueta corta para la tabla de metalurgica: como cierra la chapa.
         # Los numeros salen de reglas.yaml (solapa y limite de espesor).
         if item["valor"]:
@@ -1096,6 +1142,397 @@ def listar_of(estado: str = "activas"):
     return {"total": len(salida), "lotes": salida}
 
 
+# =============================================================================
+#  Tablero de avance (% por OF). La pantalla vive en Ariana; aca esta la API.
+# =============================================================================
+_TAB_TAPAS = {
+    "repujadas":   ["stock|compras", "repujado", "cincado"],
+    "mecanizadas": ["stock|compras", "mecanizado", "cincado"],
+    "impresas3d":  ["stock|compras"],
+    "plasticas":   ["stock|compras"],
+}
+_TAB_ESTRUCTURA = ["stock|compra", "corte", "rolado", "soldado", "cincado"]
+_TAB_MEDIO = {"plisado": ["stock|compra", "plisado", "corte"],
+              "rolado":  ["stock|compra", "rolado"]}
+_TAB_SELLO = ["stock|compra"]
+
+
+def _tipo_tapa_de(texto):
+    t = (texto or "").lower()
+    if "repuj" in t: return "repujadas"
+    if "mecaniz" in t or "tornead" in t: return "mecanizadas"
+    if "3d" in t or "impres" in t: return "impresas3d"
+    if "plastic" in t or "plástic" in t or "inyect" in t: return "plasticas"
+    return "repujadas"
+
+
+def avance_linea(d, procesos, estado=None):
+    """% de avance de una linea = pasos hechos / pasos totales de las partes que
+    lleva (tapas, sellos, nucleo, nucleo intermedio, jaula, cada medio). Una
+    parte marcada 'completa' cuenta todos sus pasos. Linea finalizada = 100.
+    Devuelve (porcentaje, hechos, totales, detalle)."""
+    d = d or {}; procesos = procesos or {}
+    partes = []
+    if R.lleva(d.get("tapa")):
+        tipo1 = d.get("tapa_tipo") or procesos.get("_tapa_tipo") or _tipo_tapa_de(d.get("tapa"))
+        partes.append(("tapas", "Tapas", _TAB_TAPAS.get(tipo1, _TAB_TAPAS["repujadas"])))
+        if d.get("tapas_distintas"):
+            tipo2 = d.get("tapa_2_tipo") or _tipo_tapa_de(d.get("tapa_2")) or tipo1
+            partes.append(("tapas_2", "Tapa 2", _TAB_TAPAS.get(tipo2, _TAB_TAPAS["repujadas"])))
+    if R.lleva(d.get("sello")) or R.lleva(d.get("sello_2")):
+        partes.append(("sellos", "Sellos", _TAB_SELLO))
+    for pref, et in (("nucleo", "Núcleo"), ("nucleo_int", "Núcleo interm."), ("jaula", "Jaula")):
+        if R.lleva(d.get(pref + "_crudo")):
+            partes.append((pref, et, _TAB_ESTRUCTURA))
+    for suf in ("", "_2", "_3"):
+        if d.get("medio" + suf):
+            forma = (d.get("tipo_medio" + suf) or "plisado").lower()
+            partes.append(("medio" + suf, "Medio" + (suf.replace("_", " ") if suf else ""),
+                           _TAB_MEDIO.get(forma, _TAB_MEDIO["plisado"])))
+    hechos = totales = 0
+    detalle = []
+    for base, et, pasos in partes:
+        completa = bool(procesos.get(base))
+        h = 0
+        for paso in pasos:
+            ok = completa or any(procesos.get(f"{base}_{alt}") for alt in paso.split("|"))
+            h += 1 if ok else 0
+        hechos += h; totales += len(pasos)
+        detalle.append({"parte": base, "etiqueta": et, "hechos": h, "total": len(pasos),
+                        "completa": completa})
+    if estado == "finalizada":
+        return 100, totales, totales, detalle
+    pct = round(100 * hechos / totales) if totales else 0
+    return pct, hechos, totales, detalle
+
+
+@app.get("/api/tablero")
+def tablero(dias_hecho: int = 30):
+    """Tarjetas del tablero de avance: una por OF (lote). Columna automatica:
+    pendiente (0 %), en_curso (algo empezado), hecho (100 % o todas finalizadas)."""
+    con = conexion()
+    filas = con.execute("""
+        SELECT l.id, l.lote_codigo, l.nro, l.producto_codigo, l.cantidad, l.estado,
+               l.etiqueta, l.datos_json, l.procesos_json, l.actualizado,
+               COALESCE(l.reedicion,0) AS reedicion,
+               lo.cliente, lo.fecha_entrega, lo.vendedor
+        FROM linea l JOIN lote lo ON lo.codigo = l.lote_codigo
+        ORDER BY lo.fecha_entrega IS NULL, lo.fecha_entrega, l.lote_codigo DESC, l.nro""").fetchall()
+    con.close()
+    lotes = {}
+    for f in filas:
+        d = json.loads(f["datos_json"] or "{}")
+        pr = json.loads(f["procesos_json"] or "{}")
+        pct, h, t, det = avance_linea(d, pr, f["estado"])
+        lo = lotes.setdefault(f["lote_codigo"], {
+            "lote": f["lote_codigo"], "cliente": f["cliente"], "vendedor": f["vendedor"],
+            "fecha_entrega": f["fecha_entrega"], "lineas": [], "ultimo_mov": None})
+        lo["lineas"].append({
+            "id": f["id"], "nro": f["nro"], "producto": f["producto_codigo"],
+            "cantidad": f["cantidad"], "etiqueta": f["etiqueta"], "estado": f["estado"],
+            "reedicion": bool(f["reedicion"]), "avance": pct, "hechos": h, "total": t, "partes": det})
+        if f["actualizado"] and (lo["ultimo_mov"] is None or f["actualizado"] > lo["ultimo_mov"]):
+            lo["ultimo_mov"] = f["actualizado"]
+    hoy = datetime.now()
+    salida = {"pendiente": [], "en_curso": [], "hecho": []}
+    for lo in lotes.values():
+        ls = lo["lineas"]
+        lo["avance"] = round(sum(x["avance"] for x in ls) / len(ls)) if ls else 0
+        lo["piezas"] = sum((x["cantidad"] or 0) for x in ls)
+        todas_fin = all(x["estado"] == "finalizada" for x in ls)
+        if todas_fin or lo["avance"] >= 100:
+            col = "hecho"
+            if lo["ultimo_mov"]:
+                try:
+                    if (hoy - datetime.fromisoformat(lo["ultimo_mov"])).days > dias_hecho:
+                        continue
+                except ValueError:
+                    pass
+        elif lo["avance"] > 0 or any(x["estado"] == "en_produccion" for x in ls):
+            col = "en_curso"
+        else:
+            col = "pendiente"
+        lo["columna"] = col
+        salida[col].append(lo)
+    salida["hecho"].sort(key=lambda x: x["ultimo_mov"] or "", reverse=True)
+    return {"hoy": hoy.date().isoformat(), "dias_hecho": dias_hecho, "columnas": salida,
+            "totales": {k: len(v) for k, v in salida.items()}}
+
+
+# =============================================================================
+#  Demoras productivas (registro de demoras de entrega). Reglas:
+#   - Una OF esta "entregada" al finalizar su ULTIMA linea (fecha del historial,
+#     campo=estado -> finalizada; no se usa linea.actualizado porque lo mueven
+#     compras/edits posteriores).
+#   - demora_dias = entregado - fecha_entrega prometida (dias corridos).
+#   - TARDE si demora_dias >= DEMORA_UMBRAL (3); si no, en fecha.
+#   - KPI mensual por mes de entregado. Lotes sin fecha prometida o sin fecha de
+#     finalizacion quedan fuera del KPI, contados aparte.
+#   - lote.demora_excluir=1 (con nota) saca la OF del informe (pruebas, ejemplos).
+#   - demora_historico: meses anteriores con el KPI de la planilla previa.
+# =============================================================================
+DEMORA_UMBRAL = 3
+
+
+class DemoraExcluir(BaseModel):
+    lote: str
+    excluir: bool = True
+    nota: str | None = None
+
+
+class DemoraHistorico(BaseModel):
+    mes: str                       # YYYY-MM
+    en_fecha: int | None = None    # None en ambos = borrar el mes
+    tarde: int | None = None
+    nota: str | None = None
+
+
+def _rol_pedido(request: Request):
+    """Rol de quien pide (cookie firmada) o 'ariana' si viene del proxy con firma."""
+    r = _rol_de_token(request.cookies.get("gaspi_sesion", ""))
+    if r:
+        return r
+    return "ariana" if _es_ariana(request) else None
+
+
+def _actualizar_demora_lote(con, lote_codigo):
+    """Recalcula entregado_en / demora_dias / demora_estado de un lote."""
+    lo = con.execute("SELECT fecha_entrega FROM lote WHERE codigo=?", (lote_codigo,)).fetchone()
+    if not lo:
+        return None
+    lineas = con.execute("SELECT id, estado FROM linea WHERE lote_codigo=?", (lote_codigo,)).fetchall()
+    entregado = None
+    if lineas and all(l["estado"] == "finalizada" for l in lineas):
+        ids = [str(l["id"]) for l in lineas]
+        fechas = [r[0] for r in con.execute(
+            f"""SELECT MAX(fecha) FROM historial
+                WHERE entidad='linea' AND campo='estado' AND valor_nuevo='finalizada'
+                  AND entidad_id IN ({",".join("?" * len(ids))}) GROUP BY entidad_id""", ids)]
+        if len(fechas) == len(ids) and all(fechas):
+            entregado = max(fechas)
+    dias, estado = None, None
+    if entregado and lo["fecha_entrega"]:
+        try:
+            dias = (date.fromisoformat(entregado[:10]) - date.fromisoformat(str(lo["fecha_entrega"])[:10])).days
+            estado = "tarde" if dias >= DEMORA_UMBRAL else "en_fecha"
+        except ValueError:
+            dias, estado = None, None
+    con.execute("UPDATE lote SET entregado_en=?, demora_dias=?, demora_estado=? WHERE codigo=?",
+                (entregado, dias, estado, lote_codigo))
+    return {"lote": lote_codigo, "entregado_en": entregado, "demora_dias": dias, "demora_estado": estado}
+
+
+def _recalcular_demoras_todas():
+    con = conexion_escritura()
+    n = 0
+    for (c,) in con.execute("SELECT codigo FROM lote").fetchall():
+        _actualizar_demora_lote(con, c); n += 1
+    con.commit(); con.close()
+    return n
+
+
+@app.get("/api/demoras")
+def demoras(request: Request, meses: int = 12, recalcular: int = 0):
+    """Resumen mensual + detalle por OF. Lo ven ingenieria y produccion (no compras)."""
+    rol = _rol_pedido(request)
+    if rol == "compras":
+        raise HTTPException(403, "Sin acceso a demoras")
+    if recalcular and rol in ("ingenieria", "ariana"):
+        _recalcular_demoras_todas()
+    con = conexion()
+    filas = con.execute("""
+        SELECT lo.codigo, lo.cliente, lo.vendedor, lo.fecha_entrega, lo.entregado_en,
+               lo.demora_dias, lo.demora_estado, lo.demora_excluir, lo.demora_nota,
+               COUNT(l.id) AS lineas, SUM(l.estado='finalizada') AS finalizadas,
+               GROUP_CONCAT(DISTINCT l.producto_codigo) AS productos
+        FROM lote lo JOIN linea l ON l.lote_codigo = lo.codigo
+        GROUP BY lo.codigo""").fetchall()
+    historico = {h["mes"]: dict(h) for h in con.execute(
+        "SELECT mes, en_fecha, tarde, fuente, nota FROM demora_historico ORDER BY mes").fetchall()}
+    con.close()
+    hoy = datetime.now().date()
+    por_mes, detalle = {}, {}
+    sin_prometida = sin_entregado = 0
+    abiertas_vencidas, excluidas = [], []
+    for mes, h in historico.items():
+        por_mes[mes] = {"mes": mes, "en_fecha": h["en_fecha"], "tarde": h["tarde"],
+                        "total": h["en_fecha"] + h["tarde"], "fuente": h["fuente"] or "planilla", "nota": h["nota"]}
+        detalle[mes] = []
+    for f in filas:
+        completo = f["lineas"] > 0 and f["finalizadas"] == f["lineas"]
+        if f["demora_excluir"]:
+            excluidas.append({"spf": f["codigo"], "cliente": f["cliente"], "nota": f["demora_nota"],
+                              "entregado": (f["entregado_en"] or "")[:10] or None, "estado": f["demora_estado"]})
+            continue
+        if completo:
+            if not f["entregado_en"]:
+                sin_entregado += 1
+                continue
+            if not f["fecha_entrega"] or f["demora_estado"] is None:
+                sin_prometida += 1
+                continue
+            mes = f["entregado_en"][:7]
+            m = por_mes.setdefault(mes, {"mes": mes, "en_fecha": 0, "tarde": 0, "total": 0, "fuente": "sistema"})
+            if m["fuente"] == "sistema":        # mes historico: el KPI es el de la planilla, la OF solo se lista
+                m["total"] += 1
+                m["tarde" if f["demora_estado"] == "tarde" else "en_fecha"] += 1
+            detalle.setdefault(mes, []).append({
+                "spf": f["codigo"], "cliente": f["cliente"], "vendedor": f["vendedor"],
+                "productos": f["productos"], "prometida": f["fecha_entrega"],
+                "entregado": f["entregado_en"][:10], "dias": f["demora_dias"], "estado": f["demora_estado"]})
+        elif f["fecha_entrega"]:
+            try:
+                atraso = (hoy - date.fromisoformat(str(f["fecha_entrega"])[:10])).days
+            except ValueError:
+                atraso = None
+            if atraso is not None and atraso >= DEMORA_UMBRAL:
+                abiertas_vencidas.append({"spf": f["codigo"], "cliente": f["cliente"], "prometida": f["fecha_entrega"],
+                                          "dias": atraso, "finalizadas": f["finalizadas"], "lineas": f["lineas"]})
+    mes_actual = hoy.strftime("%Y-%m")
+    a_, m_ = map(int, (min(por_mes) if por_mes else mes_actual).split("-"))
+    while f"{a_:04d}-{m_:02d}" <= mes_actual:
+        k = f"{a_:04d}-{m_:02d}"
+        por_mes.setdefault(k, {"mes": k, "en_fecha": 0, "tarde": 0, "total": 0, "fuente": "sistema"})
+        detalle.setdefault(k, [])
+        a_, m_ = (a_ + 1, 1) if m_ == 12 else (a_, m_ + 1)
+    meses_lista = sorted(por_mes.values(), key=lambda m: m["mes"])[-max(1, meses):]
+    for m in meses_lista:
+        m["pct"] = round(100 * m["tarde"] / m["total"], 1) if m["total"] else 0.0
+        detalle[m["mes"]].sort(key=lambda x: (x["estado"] != "tarde", -(x["dias"] or 0)))
+    tot = {"en_fecha": sum(m["en_fecha"] for m in meses_lista), "tarde": sum(m["tarde"] for m in meses_lista)}
+    tot["total"] = tot["en_fecha"] + tot["tarde"]
+    tot["pct"] = round(100 * tot["tarde"] / tot["total"], 1) if tot["total"] else 0.0
+    abiertas_vencidas.sort(key=lambda x: -x["dias"])
+    excluidas.sort(key=lambda x: x["spf"])
+    puede = rol in ("ingenieria", "ariana")
+    return {"hoy": hoy.isoformat(), "umbral": DEMORA_UMBRAL, "meses": meses_lista,
+            "detalle": {m["mes"]: detalle[m["mes"]] for m in meses_lista}, "totales": tot,
+            "sin_datos": {"sin_entregado": sin_entregado, "sin_prometida": sin_prometida},
+            "abiertas_vencidas": abiertas_vencidas, "excluidas": excluidas,
+            "historico": sorted(historico.keys()),
+            "puede_recalcular": puede, "puede_editar": puede}
+
+
+@app.post("/api/demoras/excluir")
+def demoras_excluir(d: DemoraExcluir, request: Request):
+    """Saca (o vuelve a meter) una OF del informe de demoras. Solo ingenieria."""
+    if _rol_pedido(request) not in ("ingenieria", "ariana"):
+        raise HTTPException(403, "Solo ingenieria puede excluir OF del informe")
+    con = conexion_escritura()
+    if not con.execute("SELECT 1 FROM lote WHERE codigo=?", (d.lote,)).fetchone():
+        con.close(); raise HTTPException(404, "OF inexistente")
+    con.execute("UPDATE lote SET demora_excluir=?, demora_nota=? WHERE codigo=?",
+                (1 if d.excluir else 0, (d.nota or "").strip() or None if d.excluir else None, d.lote))
+    con.execute("INSERT INTO historial(fecha,usuario,entidad,entidad_id,campo,valor_anterior,valor_nuevo,nota) VALUES (?,?,?,?,?,?,?,?)",
+                (datetime.now().isoformat(timespec="seconds"), _rol_pedido(request), "lote", d.lote, "demora_excluir",
+                 None, "1" if d.excluir else "0", d.nota))
+    con.commit(); con.close()
+    return {"ok": True, "lote": d.lote, "excluir": d.excluir}
+
+
+@app.post("/api/demoras/historico")
+def demoras_historico(d: DemoraHistorico, request: Request):
+    """Carga o corrige el KPI de un mes anterior. en_fecha y tarde en None borran el mes."""
+    if _rol_pedido(request) not in ("ingenieria", "ariana"):
+        raise HTTPException(403, "Solo ingenieria puede cargar meses historicos")
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", d.mes or ""):
+        raise HTTPException(400, "Mes invalido: usar AAAA-MM")
+    con = conexion_escritura()
+    if d.en_fecha is None and d.tarde is None:
+        con.execute("DELETE FROM demora_historico WHERE mes=?", (d.mes,))
+    else:
+        ef, ta = max(0, int(d.en_fecha or 0)), max(0, int(d.tarde or 0))
+        con.execute("""INSERT INTO demora_historico(mes,en_fecha,tarde,fuente,nota,actualizado) VALUES (?,?,?,?,?,?)
+                       ON CONFLICT(mes) DO UPDATE SET en_fecha=excluded.en_fecha, tarde=excluded.tarde,
+                       nota=COALESCE(excluded.nota, demora_historico.nota), actualizado=excluded.actualizado""",
+                    (d.mes, ef, ta, "planilla", (d.nota or "").strip() or None, datetime.now().isoformat(timespec="seconds")))
+    con.commit(); con.close()
+    return {"ok": True, "mes": d.mes}
+
+
+@app.get("/api/calendario_of")
+def calendario_of(anio: int | None = None, mes: int | None = None):
+    """Calendario de OF para produccion: una entrada por lote segun su fecha de
+    entrega. Un lote esta 'completo' (se tacha) cuando TODAS sus lineas estan
+    finalizadas. Ademas de los eventos del mes devuelve las vencidas sin
+    terminar (de cualquier mes) y las activas sin fecha de entrega."""
+    hoy = datetime.now().date()
+    anio = anio or hoy.year
+    mes = mes or hoy.month
+    if not 1 <= mes <= 12:
+        raise HTTPException(400, "mes invalido")
+    ini = f"{anio:04d}-{mes:02d}-01"
+    fin = f"{anio + (mes == 12):04d}-{(mes % 12) + 1:02d}-01"
+
+    con = conexion()
+    filas = con.execute("""
+        SELECT l.id, l.lote_codigo, l.nro, l.producto_codigo, l.cantidad, l.estado,
+               l.datos_json, l.procesos_json, l.actualizado,
+               lo.cliente, lo.fecha_entrega, lo.vendedor
+        FROM linea l JOIN lote lo ON lo.codigo = l.lote_codigo
+        ORDER BY lo.fecha_entrega, l.lote_codigo, l.nro""").fetchall()
+    fin_en = {int(r[0]): r[1] for r in con.execute("""
+        SELECT entidad_id, MAX(fecha) FROM historial
+        WHERE entidad='linea' AND campo='estado' AND valor_nuevo='finalizada'
+        GROUP BY entidad_id""") if str(r[0]).isdigit()}
+    con.close()
+
+    lotes = {}
+    for f in filas:
+        d = json.loads(f["datos_json"] or "{}")
+        pr = json.loads(f["procesos_json"] or "{}")
+        pct = avance_linea(d, pr, f["estado"])[0]
+        lo = lotes.setdefault(f["lote_codigo"], {
+            "lote": f["lote_codigo"], "cliente": f["cliente"], "vendedor": f["vendedor"],
+            "fecha_entrega": f["fecha_entrega"], "lineas": [], "completado_en": None})
+        lo["lineas"].append({"id": f["id"], "nro": f["nro"], "producto": f["producto_codigo"],
+                             "cantidad": f["cantidad"], "estado": f["estado"], "avance": pct})
+        if f["estado"] == "finalizada":
+            cuando = fin_en.get(f["id"]) or f["actualizado"]
+            if cuando and (lo["completado_en"] is None or cuando > lo["completado_en"]):
+                lo["completado_en"] = cuando
+
+    eventos, vencidas, sin_fecha = [], [], []
+    proximas7 = 0
+    for lo in lotes.values():
+        ls = lo["lineas"]
+        lo["avance"] = round(sum(x["avance"] for x in ls) / len(ls)) if ls else 0
+        lo["piezas"] = sum((x["cantidad"] or 0) for x in ls)
+        lo["productos"] = ", ".join(x["producto"] or "?" for x in ls)
+        lo["completo"] = bool(ls) and all(x["estado"] == "finalizada" for x in ls)
+        lo["en_produccion"] = sum(1 for x in ls if x["estado"] == "en_produccion")
+        if not lo["completo"]:
+            lo["completado_en"] = None
+        fe = lo["fecha_entrega"]
+        lo["dias"] = None
+        if fe:
+            try:
+                lo["dias"] = (date.fromisoformat(fe[:10]) - hoy).days
+            except ValueError:
+                pass
+        if fe and ini <= fe[:10] < fin:
+            eventos.append(lo)
+        if not lo["completo"]:
+            if not fe:
+                sin_fecha.append(lo)
+            elif lo["dias"] is not None and lo["dias"] < 0:
+                vencidas.append(lo)
+            elif lo["dias"] is not None and lo["dias"] <= 7:
+                proximas7 += 1
+    eventos.sort(key=lambda x: (x["fecha_entrega"], x["lote"]))
+    vencidas.sort(key=lambda x: x["fecha_entrega"])
+    sin_fecha.sort(key=lambda x: x["lote"], reverse=True)
+    hechas = sum(1 for e in eventos if e["completo"])
+    en_curso = sum(1 for e in eventos if not e["completo"] and (e["avance"] > 0 or e["en_produccion"]))
+    return {
+        "hoy": hoy.isoformat(), "anio": anio, "mes": mes,
+        "eventos": eventos, "vencidas": vencidas, "sin_fecha": sin_fecha,
+        "resumen": {"total": len(eventos), "hechas": hechas, "en_curso": en_curso,
+                    "pendientes": len(eventos) - hechas - en_curso,
+                    "vencidas": len(vencidas), "sin_fecha": len(sin_fecha), "proximas7": proximas7},
+    }
+
+
 @app.get("/api/of/{lote}")
 def ver_of(lote: str):
     con = conexion()
@@ -1138,18 +1575,23 @@ def repetir_producto(codigo: str):
         raise HTTPException(404, f"{codigo} no está en la biblioteca ni fue fabricado antes")
 
     planos, coments = [], []
+    # Solo planos que existen como archivo en datos/planos: las lineas heredadas de la
+    # base vieja tienen filas en `plano` con el NOMBRE DE LA CARPETA (sin PDF) y al
+    # repetir el producto se arrastraban y despues daban 404 al abrirlos.
+    def _reales(nombres):
+        return [n for n in nombres if n and (PLANOS / nombre_seguro(n)).exists()]
     if ult:
-        planos = [r[0] for r in con.execute(
-            "SELECT nombre FROM plano WHERE linea_id=? ORDER BY id", (ult["id"],))]
+        planos = _reales([r[0] for r in con.execute(
+            "SELECT nombre FROM plano WHERE linea_id=? ORDER BY id", (ult["id"],))])
         coments = [{"fecha": r["fecha"], "usuario": r["usuario"], "tipo": r["tipo"],
                     "texto": r["texto"], "estado": r["estado"]}
                    for r in con.execute(
                        "SELECT fecha, usuario, tipo, texto, estado FROM comentario "
                        "WHERE linea_id=? ORDER BY fecha", (ult["id"],))]
-    if not planos:   # sin linea previa (o sin planos en ella): los de la biblioteca
-        planos = [r[0] for r in con.execute(
+    if not planos:   # sin linea previa (o sin planos reales en ella): los de la biblioteca
+        planos = _reales([r[0] for r in con.execute(
             "SELECT nombre FROM plano WHERE producto_codigo=? "
-            "ORDER BY creado DESC, id DESC LIMIT 3", (codigo,))]
+            "ORDER BY creado DESC, id DESC LIMIT 12", (codigo,))])[:3]
     con.close()
 
     ficha = {}
@@ -1236,7 +1678,7 @@ def ver_linea(linea_id: int):
             })
 
     procesos = json.loads(f["procesos_json"] or "{}") if "procesos_json" in f.keys() else {}
-    compra = json.loads(f["compra_json"] or "{}") if "compra_json" in f.keys() else {}
+    compra = (_compra_norm(json.loads(f["compra_json"] or "null"), d) or {}) if "compra_json" in f.keys() else {}
 
     return {
         "linea": {k: f[k] for k in f.keys()
@@ -1254,75 +1696,207 @@ def ver_linea(linea_id: int):
     }
 
 
+# ───────────── Compras internas (pedido de compra por línea, v2) ─────────────
+# compra_json v2:
+#   {"items":[{"clave","etiqueta","texto","cantidad","unidad","comentario",
+#              "pasos":{cotizado|proveedor|oc|factura|pago|planta: iso|None},
+#              "pasos_por":{...}}],
+#    "observaciones", "por", "fecha", "enviado":{"fecha","a":[...],"ok"}}
+# v1 era {"materiales":{clave:true}, ...}: se convierte al leer (_compra_norm).
+CP_PASOS = [("cotizado", "Cotizado"), ("proveedor", "Proveedor seleccionado"), ("oc", "Orden de compra emitida"),
+            ("factura", "Factura recibida"), ("pago", "Pago realizado"), ("planta", "Producto en planta")]
+CP_DIAS_COMPLETADOS = 30
+
+
+def _compra_norm(compra, datos):
+    """Devuelve el pedido en formato v2 (convierte v1 al vuelo). None si no hay pedido."""
+    if not compra:
+        return None
+    if "items" not in compra:
+        todos = {m["clave"]: m for m in materiales_de(datos or {})}
+        marc = compra.get("materiales") or {}
+        compra = {"items": [{"clave": k, "etiqueta": todos.get(k, {}).get("etiqueta", k),
+                             "texto": todos.get(k, {}).get("texto", k),
+                             "cantidad": None, "unidad": "u", "comentario": ""}
+                            for k in marc if marc[k]],
+                  "observaciones": compra.get("observaciones", ""),
+                  "por": compra.get("por"), "fecha": compra.get("fecha"), "enviado": None}
+    for it in compra.get("items") or []:
+        it.setdefault("pasos", {})
+        for k, _ in CP_PASOS:
+            it["pasos"].setdefault(k, None)
+        it.setdefault("pasos_por", {})
+    return compra
+
+
+def _compra_avance(items):
+    tot = len(items) * len(CP_PASOS)
+    hechos = sum(1 for it in items for k, _ in CP_PASOS if (it.get("pasos") or {}).get(k))
+    return {"hechos": hechos, "totales": tot, "pct": round(100 * hechos / tot) if tot else 0}
+
+
 class CompraLinea(BaseModel):
-    materiales: dict = {}          # {clave: bool} — qué materiales van a compra
+    items: list = []               # [{clave, etiqueta, texto, cantidad, unidad, comentario}]
     observaciones: str | None = None
     usuario: str | None = None
+    enviar: bool = False           # True: además manda el mail a Compras (dormido en la demo)
 
 
 @app.post("/api/linea/{linea_id}/compra")
 def marcar_compra(linea_id: int, c: CompraLinea):
     """
-    Producción marca qué materiales de la línea van a compra interna.
-    Con que uno quede marcado, el lote aparece en Compras (sin salir de activas).
+    Producción arma el pedido de compra de la línea: qué, cuánto y comentarios.
+    Con que haya un ítem, el lote aparece en el tablero de Compras (sin salir de activas).
+    Si enviar=True, sale el mail a Compras (mailer.notificar_compra; dormido en la demo).
+    Los pasos ya marcados por Compras se conservan por clave.
     """
     ahora = datetime.now().isoformat(timespec="seconds")
     con = conexion_escritura()
-    f = con.execute("SELECT compra_json FROM linea WHERE id=?", (linea_id,)).fetchone()
+    f = con.execute("""SELECT l.compra_json, l.datos_json, l.lote_codigo, l.nro, l.producto_codigo,
+                              l.cantidad, lo.cliente, lo.fecha_entrega
+                       FROM linea l JOIN lote lo ON lo.codigo = l.lote_codigo
+                       WHERE l.id=?""", (linea_id,)).fetchone()
     if not f:
         con.close()
         raise HTTPException(404, "No existe esa linea")
-    marcados = {k: True for k, v in c.materiales.items() if v}
-    payload = {"materiales": marcados, "observaciones": c.observaciones or "",
-               "por": c.usuario, "fecha": ahora}
+    datos = json.loads(f["datos_json"] or "{}")
+    previo = _compra_norm(json.loads(f["compra_json"] or "null"), datos) or {"items": []}
+    pasos_prev = {it["clave"]: (it.get("pasos"), it.get("pasos_por")) for it in previo["items"]}
+    todos = {m["clave"]: m for m in materiales_de(datos)}
+    items = []
+    for it in c.items:
+        clave = str(it.get("clave") or "").strip()
+        texto = (it.get("texto") or todos.get(clave, {}).get("texto") or "").strip()
+        if not clave or not texto:
+            continue
+        try:
+            cant = float(it["cantidad"]) if it.get("cantidad") not in (None, "") else None
+        except (TypeError, ValueError):
+            cant = None
+        if cant is not None and cant == int(cant):
+            cant = int(cant)
+        p, pp = pasos_prev.get(clave, (None, None))
+        items.append({"clave": clave,
+                      "etiqueta": (it.get("etiqueta") or todos.get(clave, {}).get("etiqueta") or "Otro").strip(),
+                      "texto": texto, "cantidad": cant, "unidad": (it.get("unidad") or "u").strip(),
+                      "comentario": (it.get("comentario") or "").strip(),
+                      "pasos": p or {k: None for k, _ in CP_PASOS}, "pasos_por": pp or {}})
+    payload = {"items": items, "observaciones": (c.observaciones or "").strip(),
+               "por": c.usuario or previo.get("por"), "fecha": ahora,
+               "enviado": previo.get("enviado")}
+    mail = {"ok": False, "detalle": "no se pidió enviar", "a": []}
+    if c.enviar and items:
+        try:
+            import mailer
+            ok, detalle, dests = mailer.notificar_compra(
+                f["lote_codigo"], f["cliente"], f["nro"], f["producto_codigo"], f["cantidad"],
+                items, payload["observaciones"], payload["por"], fecha_entrega=f["fecha_entrega"])
+        except Exception as e:                      # el mail nunca rompe el guardado
+            ok, detalle, dests = False, f"error interno: {e}", []
+        mail = {"ok": ok, "detalle": detalle, "a": dests}
+        if ok:
+            payload["enviado"] = {"fecha": ahora, "a": dests, "ok": True}
     con.execute("UPDATE linea SET compra_json=?, actualizado=? WHERE id=?",
-                (json.dumps(payload, ensure_ascii=False), ahora, linea_id))
+                (json.dumps(payload, ensure_ascii=False) if items else None, ahora, linea_id))
     con.execute("""INSERT INTO historial
         (fecha, usuario, entidad, entidad_id, campo, valor_nuevo)
         VALUES (?,?,?,?,?,?)""",
         (ahora, c.usuario, "linea", str(linea_id), "compra",
-         ", ".join(marcados) or "sin materiales"))
+         (", ".join(f"{i['texto']} x{i['cantidad'] if i['cantidad'] is not None else '?'} {i['unidad']}" for i in items)
+          or "sin artículos") + (" · mail enviado" if mail["ok"] else "")))
     con.commit()
     con.close()
-    return {"ok": True, "compra": payload}
+    return {"ok": True, "compra": payload if items else None, "mail": mail}
+
+
+class CompraPaso(BaseModel):
+    idx: int                       # posición del ítem en compra.items
+    paso: str                      # cotizado | proveedor | oc | factura | pago | planta
+    hecho: bool
+    usuario: str | None = None
+
+
+@app.post("/api/linea/{linea_id}/compra/paso")
+def marcar_compra_paso(linea_id: int, p: CompraPaso):
+    """Compras marca un paso del seguimiento de un artículo (ver CP_PASOS)."""
+    if p.paso not in dict(CP_PASOS):
+        raise HTTPException(400, "Paso desconocido")
+    ahora = datetime.now().isoformat(timespec="seconds")
+    con = conexion_escritura()
+    f = con.execute("SELECT compra_json, datos_json FROM linea WHERE id=?", (linea_id,)).fetchone()
+    if not f:
+        con.close()
+        raise HTTPException(404, "No existe esa linea")
+    compra = _compra_norm(json.loads(f["compra_json"] or "null"), json.loads(f["datos_json"] or "{}"))
+    if not compra or not (0 <= p.idx < len(compra["items"])):
+        con.close()
+        raise HTTPException(404, "Ese artículo no está en el pedido")
+    it = compra["items"][p.idx]
+    it["pasos"][p.paso] = ahora if p.hecho else None
+    if p.hecho:
+        it["pasos_por"][p.paso] = p.usuario
+    else:
+        it["pasos_por"].pop(p.paso, None)
+    con.execute("UPDATE linea SET compra_json=?, actualizado=? WHERE id=?",
+                (json.dumps(compra, ensure_ascii=False), ahora, linea_id))
+    con.execute("""INSERT INTO historial
+        (fecha, usuario, entidad, entidad_id, campo, valor_nuevo)
+        VALUES (?,?,?,?,?,?)""",
+        (ahora, p.usuario, "linea", str(linea_id), "compra:" + p.paso,
+         f"{it['texto']}: {'hecho' if p.hecho else 'pendiente'}"))
+    con.commit()
+    con.close()
+    return {"ok": True, "compra": compra, "avance": _compra_avance(compra["items"])}
 
 
 @app.get("/api/compras")
 def compras():
     """
-    Lotes con al menos un material marcado para compra interna.
-    El lote sigue en OF activas; acá se ve además el pedido de compra.
+    Tablero de Compras: una tarjeta por lote con pedido de compra.
+    'pendientes' = algún artículo con pasos sin marcar; 'completados' = todo marcado
+    (producto en planta en todos) en los últimos CP_DIAS_COMPLETADOS días.
     """
     con = conexion()
     filas = con.execute("""
-        SELECT l.id, l.lote_codigo, l.nro, l.producto_codigo, l.cantidad,
+        SELECT l.id, l.lote_codigo, l.nro, l.producto_codigo, l.cantidad, l.estado,
                l.compra_json, l.datos_json, lo.cliente, lo.fecha_entrega
         FROM linea l JOIN lote lo ON lo.codigo = l.lote_codigo
         WHERE l.compra_json IS NOT NULL AND l.compra_json <> ''
         ORDER BY lo.fecha_entrega IS NULL, lo.fecha_entrega, l.lote_codigo, l.nro""").fetchall()
     con.close()
-
+    hoy = datetime.now().date()
     lotes = {}
     for f in filas:
-        compra = json.loads(f["compra_json"] or "{}")
-        marcados = compra.get("materiales") or {}
-        if not marcados:
+        compra = _compra_norm(json.loads(f["compra_json"] or "null"), json.loads(f["datos_json"] or "{}"))
+        if not compra or not compra["items"]:
             continue
-        d = json.loads(f["datos_json"] or "{}")
-        todos = {m["clave"]: m for m in materiales_de(d)}
-        items = [{"clave": k, "etiqueta": todos.get(k, {}).get("etiqueta", k),
-                  "texto": todos.get(k, {}).get("texto", k),
-                  "cantidad": f["cantidad"]}
-                 for k in marcados]
         lo = lotes.setdefault(f["lote_codigo"], {
             "lote": f["lote_codigo"], "cliente": f["cliente"],
             "fecha_entrega": f["fecha_entrega"], "lineas": []})
         lo["lineas"].append({
             "linea_id": f["id"], "nro": f["nro"], "producto": f["producto_codigo"],
-            "cantidad": f["cantidad"], "materiales": items,
+            "cantidad": f["cantidad"], "estado": f["estado"],
+            "items": [dict(it, idx=i) for i, it in enumerate(compra["items"])],
             "observaciones": compra.get("observaciones", ""),
-            "por": compra.get("por"), "fecha": compra.get("fecha")})
-    return {"total": len(lotes), "lotes": list(lotes.values())}
+            "por": compra.get("por"), "fecha": compra.get("fecha"), "enviado": compra.get("enviado")})
+    pendientes, completados = [], []
+    for lo in lotes.values():
+        items = [it for l in lo["lineas"] for it in l["items"]]
+        lo["avance"] = _compra_avance(items)
+        if lo["avance"]["hechos"] < lo["avance"]["totales"]:
+            pendientes.append(lo)
+            continue
+        ultimo = max((v for it in items for v in (it.get("pasos") or {}).values() if v), default=None)
+        lo["completado_en"] = ultimo
+        try:
+            dias = (hoy - datetime.fromisoformat(ultimo[:19]).date()).days if ultimo else 9999
+        except ValueError:
+            dias = 9999
+        if dias <= CP_DIAS_COMPLETADOS:
+            completados.append(lo)
+    completados.sort(key=lambda x: x.get("completado_en") or "", reverse=True)
+    return {"hoy": hoy.isoformat(), "pasos": CP_PASOS, "total": len(pendientes),
+            "pendientes": pendientes, "completados": completados}
 
 
 class Proceso(BaseModel):
@@ -1452,6 +2026,7 @@ def cambiar_estado(linea_id: int, cambio: CambioEstado):
     if not f:
         con.close()
         raise HTTPException(404, "No existe esa linea")
+    lote_fila = con.execute("SELECT lote_codigo FROM linea WHERE id=?", (linea_id,)).fetchone()
     con.execute("UPDATE linea SET estado=?, actualizado=? WHERE id=?",
                 (cambio.estado, ahora, linea_id))
     con.execute("""INSERT INTO historial
@@ -1459,6 +2034,9 @@ def cambiar_estado(linea_id: int, cambio: CambioEstado):
         VALUES (?,?,?,?,?,?,?)""",
         (ahora, cambio.usuario, "linea", str(linea_id), "estado",
          f["estado"], cambio.estado))
+    # Finalizar (o reabrir) una linea recalcula la demora de su lote.
+    if lote_fila:
+        _actualizar_demora_lote(con, lote_fila["lote_codigo"])
     con.commit()
     con.close()
     return {"ok": True, "estado": cambio.estado}
