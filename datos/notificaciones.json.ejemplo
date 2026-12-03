@@ -1,16 +1,21 @@
 {
-  "_leeme": "Copiar a 'notificaciones.json' (sin .ejemplo) y completar. NO compartir ni subir a ningun repo: tiene la contrasena. Cuando enabled=true y esten remitente/password/destinatarios, ARIANA empieza a mandar los avisos.",
-  "_gmail": "Para Gmail: smtp_host=smtp.gmail.com, smtp_port=465. El 'password' NO es la clave normal de Gmail: hay que activar la Verificacion en 2 pasos y generar una 'Contrasena de aplicacion' (16 letras) en la cuenta de Google -> Seguridad -> Contrasenas de aplicaciones. Esa va aca.",
-  "_titan": "Para Titan (ariana@example.com): smtp_host=smtp.titan.email, smtp_port=465, y el app-password de esa casilla.",
+  "_leeme": "Copiar a 'notificaciones.json' (sin .ejemplo) y completar. NO compartir ni subir a ningun repo: tiene la contrasena. Cuando enabled=true y esten remitente/password/destinatarios, el sistema empieza a mandar los avisos.",
+  "_gmail": "Para Gmail: smtp_host=smtp.gmail.com, smtp_port=465. El 'password' NO es la clave normal: activar Verificacion en 2 pasos y generar una 'Contrasena de aplicacion' (16 letras) en la cuenta de Google -> Seguridad.",
+  "_base_url": "base_url es la direccion por la que el equipo abre el sistema; los mails llevan un enlace directo a la OF (base_url + /gaspi/?of=SPF-XXXX). Cambiarlo al mover el sistema a otro host, sin tocar codigo.",
+  "_destinatarios_compras": "destinatarios_compras recibe el 'Pedido de compra' que arma Produccion; si falta, usa 'destinatarios'.",
 
   "enabled": false,
-  "smtp_host": "smtp.gmail.com",
+  "smtp_host": "smtp.example.com",
   "smtp_port": 465,
-  "remitente": "ariana.sp@gmail.com",
-  "nombre_remitente": "ARIANA",
-  "password": "PEGAR_AQUI_LA_CONTRASENA_DE_APLICACION_DE_GMAIL",
+  "remitente": "sistema@example.com",
+  "nombre_remitente": "Sistema",
+  "password": "PEGAR_AQUI_LA_CONTRASENA_DE_APLICACION",
+  "base_url": "http://localhost:5000",
   "destinatarios": [
     "ingenieria@example.com",
     "produccion@example.com"
+  ],
+  "destinatarios_compras": [
+    "compras@example.com"
   ]
 }

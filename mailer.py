@@ -1,19 +1,22 @@
 # -*- coding: utf-8 -*-
 """
-Notificaciones por mail de ARIANA (SMTP de Titan).
+Notificaciones por mail (SMTP).
 
 Queda DORMIDO hasta que exista datos/notificaciones.json con la casilla
-configurada (ariana@) y enabled=true. Mientras tanto, enviar() no hace nada
-y no rompe nada: solo devuelve (False, motivo).
+configurada y enabled=true. Mientras tanto, enviar() no hace nada y no rompe
+nada: solo devuelve (False, motivo). En esta version de portfolio el archivo
+de configuracion NO se incluye (ver datos/notificaciones.json.ejemplo), asi
+que la demo nunca envia correo.
 
-Diseño pedido:
-  - Automatico, disparado desde GASPI cuando una OF se envia a produccion.
-  - Sale de una casilla propia (ariana@), NO de oc@.
+Diseno pedido:
+  - Automatico, disparado desde el sistema cuando una OF se envia a produccion
+    y cuando Produccion pide una compra.
+  - Sale de una casilla propia del sistema (no de la casilla de pedidos).
   - Reintenta; si el error persiste, deja el mail "en borrador"
     (datos/mail_pendientes.json) y avisa en el log.
 
-La contraseña (app-password de ariana@) va en datos/notificaciones.json, que
-NO se comparte ni se sube a ningun repo (igual que secret.key).
+La contrasena (app-password) va en datos/notificaciones.json, que NO se sube
+a ningun repo (igual que secret.key): esta en .gitignore.
 """
 import datetime
 import json
@@ -21,8 +24,11 @@ import smtplib
 import ssl
 import time
 from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+from email.mime.application import MIMEApplication
 from email.utils import formataddr
 from pathlib import Path
+from urllib.parse import quote
 
 AQUI = Path(__file__).parent
 CONFIG = AQUI / "datos" / "notificaciones.json"
@@ -57,26 +63,41 @@ def configurado():
     return _config() is not None
 
 
-def enviar(asunto, cuerpo_html, destinatarios=None):
+def enviar(asunto, cuerpo_html, destinatarios=None, adjuntos=None):
     """
-    Envia un mail HTML. Devuelve (ok: bool, detalle: str).
+    Envia un mail HTML, con adjuntos opcionales. Devuelve (ok: bool, detalle: str).
+    'adjuntos' es una lista de rutas de archivo (ej. los planos de la OF).
     Si las notificaciones no estan configuradas, no envia (y no es error):
     devuelve (False, 'deshabilitado...').
     """
     c = _config()
     if not c:
-        return False, "notificaciones deshabilitadas (falta configurar datos/notificaciones.json con ariana@)"
+        return False, "notificaciones deshabilitadas (falta configurar datos/notificaciones.json)"
 
     dests = [d for d in (destinatarios or c["destinatarios"]) if d]
     if not dests:
         return False, "sin destinatarios"
 
-    msg = MIMEText(cuerpo_html, "html", "utf-8")
+    msg = MIMEMultipart()
     msg["Subject"] = asunto
-    msg["From"] = formataddr((c.get("nombre_remitente", "ARIANA"), c["remitente"]))
+    msg["From"] = formataddr((c.get("nombre_remitente", "Sistema"), c["remitente"]))
     msg["To"] = ", ".join(dests)
+    msg.attach(MIMEText(cuerpo_html, "html", "utf-8"))
 
-    host = c.get("smtp_host", "smtp.titan.email")
+    for ruta in (adjuntos or []):
+        try:
+            p = Path(ruta)
+            if not p.is_file():
+                _log(f"adjunto no encontrado, se omite: {ruta}")
+                continue
+            sub = p.suffix.lstrip(".").lower() or "octet-stream"
+            parte = MIMEApplication(p.read_bytes(), _subtype=sub)
+            parte.add_header("Content-Disposition", "attachment", filename=p.name)
+            msg.attach(parte)
+        except Exception as e:
+            _log(f"no se pudo adjuntar {ruta}: {e}")
+
+    host = c.get("smtp_host", "smtp.example.com")
     port = int(c.get("smtp_port", 465))
     ctx = ssl.create_default_context()
 
@@ -98,12 +119,12 @@ def enviar(asunto, cuerpo_html, destinatarios=None):
             _log(f"intento {intento} fallo: {ultimo}")
             time.sleep(2 * intento)
 
-    _guardar_borrador(asunto, cuerpo_html, dests, ultimo)
+    _guardar_borrador(asunto, cuerpo_html, dests, ultimo, adjuntos)
     _log(f"FALLO definitivo '{asunto}': {ultimo} -> guardado en borradores")
     return False, f"fallo tras 3 intentos: {ultimo} (queda en borrador)"
 
 
-def _guardar_borrador(asunto, cuerpo, dests, error):
+def _guardar_borrador(asunto, cuerpo, dests, error, adjuntos=None):
     arr = []
     if PENDIENTES.exists():
         try:
@@ -112,7 +133,8 @@ def _guardar_borrador(asunto, cuerpo, dests, error):
             arr = []
     arr.append({
         "fecha": datetime.datetime.now().isoformat(timespec="seconds"),
-        "asunto": asunto, "destinatarios": dests, "cuerpo": cuerpo, "error": error,
+        "asunto": asunto, "destinatarios": dests, "cuerpo": cuerpo,
+        "adjuntos": adjuntos or [], "error": error,
     })
     try:
         PENDIENTES.write_text(json.dumps(arr, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -130,7 +152,7 @@ def reintentar_borradores():
         return 0, 0
     quedan, enviados = [], 0
     for m in arr:
-        ok, _ = enviar(m["asunto"], m["cuerpo"], m.get("destinatarios"))
+        ok, _ = enviar(m["asunto"], m["cuerpo"], m.get("destinatarios"), m.get("adjuntos"))
         if ok:
             enviados += 1
         else:
@@ -143,19 +165,95 @@ def reintentar_borradores():
 #  Notificaciones concretas
 # =============================================================================
 
-def notificar_of_produccion(lote, cliente, lineas, fecha_entrega=None, vendedor=None):
-    """Aviso al equipo: una OF se envio a produccion (entro a 'activas')."""
-    items = "".join(f"<li>{_esc(x)}</li>" for x in lineas) or "<li>(sin lineas)</li>"
-    asunto = f"Nueva OF a produccion: {lote} — {cliente or 'sin cliente'}"
-    cuerpo = f"""<div style="font-family:Segoe UI,Arial,sans-serif;color:#0f172a">
-      <h2 style="margin:0 0 6px">Nueva orden de fabricacion a produccion</h2>
-      <p style="font-size:16px;margin:4px 0"><b>{_esc(lote)}</b> &nbsp;·&nbsp; {_esc(cliente or '')}</p>
-      <p style="margin:4px 0;color:#475569">Vendedor: {_esc(vendedor or '—')} &nbsp;·&nbsp; Entrega: {_esc(fecha_entrega or '—')}</p>
-      <p style="margin:12px 0 4px"><b>Elementos:</b></p>
-      <ul>{items}</ul>
-      <p style="color:#94a3b8;font-size:12px;margin-top:16px">Enviado automaticamente por ARIANA · GASPI.</p>
+def notificar_of_produccion(lote, cliente, lineas, fecha_entrega=None,
+                            vendedor=None, adjuntos=None, destinatarios=None):
+    """Aviso: una OF paso de 'en proceso' a 'activa' (se envio a produccion).
+    Adjunta los planos de la OF si se pasan en 'adjuntos'. El vendedor, la fecha
+    y el enlace directo a la OF se muestran solo si hay dato (hechos, no inventos)."""
+    asunto = f"{lote}-{cliente}" if (cliente and str(cliente).strip()) else f"{lote}"
+    extra = ""
+    if vendedor and str(vendedor).strip():
+        extra += f'      <p style="margin:0 0 10px">Solicitado por {_esc(vendedor)}</p>\n'
+    fecha = _fecha_ddmmaaaa(fecha_entrega)
+    if fecha:
+        extra += f'      <p style="margin:0 0 10px">Fecha de entrega: {fecha}</p>\n'
+    enlace = _link_of(lote)
+    link_html = (f'      <p style="margin:16px 0 10px">Pueden ver la orden completa '
+                 f'<a href="{enlace}" style="color:#0d9488;font-weight:600">AQUÍ</a></p>\n'
+                 if enlace else "")
+    cuerpo = f"""<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#0f172a;line-height:1.5">
+      <p style="margin:0 0 10px">Buenas,</p>
+      <p style="margin:0 0 10px">Se ha generado una nueva orden de fabricación: <b>{_esc(lote)}</b>.</p>
+{extra}{link_html}      <p style="margin:18px 0 0">Saludos!</p>
     </div>"""
-    return enviar(asunto, cuerpo)
+    return enviar(asunto, cuerpo, destinatarios=destinatarios, adjuntos=adjuntos)
+
+
+def notificar_compra(lote, cliente, nro, producto, cantidad_of, items, observaciones,
+                     por, fecha_entrega=None, destinatarios=None):
+    """Pedido de compra de Producción → Compras. Tabla Artículo / Cantidad /
+    Comentario + observaciones + quién pide + enlace a la OF. Destinatarios:
+    'destinatarios_compras' de notificaciones.json. Devuelve (ok, detalle, usados)."""
+    cfg = _config() or {}
+    dests = [d for d in (destinatarios or cfg.get("destinatarios_compras") or ["compras@example.com"]) if d]
+    asunto = f"Pedido de compra {lote}-{cliente}" if (cliente and str(cliente).strip()) else f"Pedido de compra {lote}"
+
+    td = 'style="padding:8px 10px;border:1px solid #cbd5e1"'
+    th = 'style="padding:8px 10px;border:1px solid #cbd5e1;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#475569"'
+    filas = ""
+    for it in items:
+        cant = it.get("cantidad")
+        cant_txt = f"{cant} {_esc(it.get('unidad') or 'u')}" if cant not in (None, "") else "—"
+        filas += (f'<tr><td {td}><b>{_esc(it.get("etiqueta") or "Otro")}:</b> {_esc(it.get("texto"))}</td>'
+                  f'<td align="right" {td[:-1]};white-space:nowrap;font-family:Consolas,monospace">{cant_txt}</td>'
+                  f'<td {td}>{_esc(it.get("comentario")) or "<span style=color:#94a3b8>—</span>"}</td></tr>\n')
+    fecha = _fecha_ddmmaaaa(fecha_entrega)
+    detalle = f"{_esc(cliente)}" + (f" · entrega {fecha}" if fecha else "")
+    obs_html = ""
+    if observaciones and str(observaciones).strip():
+        obs_html = ('      <p style="margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#475569"><b>Observaciones</b></p>\n'
+                    f'      <p style="margin:0 0 14px;padding:10px 12px;background:#f8fafc;border-left:3px solid #0d9488;white-space:pre-line">{_esc(observaciones)}</p>\n')
+    quien = f"Pedido por {_esc(por)} · " if por else "Pedido "
+    linea_txt = f"Línea {_esc(lote)}-{nro}" + (f" · {_esc(producto)}" if producto else "") + (f" · {cantidad_of} u." if cantidad_of else "")
+    enlace = _link_of(lote)
+    link_html = (f'      <p style="margin:16px 0 10px">Pueden ver la orden completa <a href="{enlace}" style="color:#0d9488;font-weight:600">AQUÍ</a></p>\n'
+                 if enlace else "")
+    cuerpo = f"""<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#0f172a;line-height:1.5">
+      <p style="margin:0 0 10px">Buenas,</p>
+      <p style="margin:0 0 14px">Producción pide comprar materiales para la orden de fabricación <b>{_esc(lote)}</b> ({detalle}).</p>
+      <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;font-size:14px;margin:0 0 14px">
+        <thead><tr style="background:#f1f5f9"><th align="left" {th}>Artículo</th><th align="right" {th}>Cantidad</th><th align="left" {th}>Comentario</th></tr></thead>
+        <tbody>
+{filas}        </tbody></table>
+{obs_html}      <p style="margin:0 0 10px">{quien}{datetime.datetime.now().strftime("%d/%m/%Y %H:%M")} · {linea_txt}</p>
+{link_html}      <p style="margin:18px 0 0">Saludos!</p>
+    </div>"""
+    ok, det = enviar(asunto, cuerpo, destinatarios=dests)
+    return ok, det, dests
+
+
+def _fecha_ddmmaaaa(valor):
+    """Pasa una fecha ISO (YYYY-MM-DD) a DD/MM/AAAA. Si no se puede, devuelve ''."""
+    if not valor:
+        return ""
+    s = str(valor).strip()
+    if not s:
+        return ""
+    try:
+        return datetime.date.fromisoformat(s[:10]).strftime("%d/%m/%Y")
+    except Exception:
+        return _esc(s)
+
+
+def _link_of(lote):
+    """Enlace directo a la OF (se entra por el proxy en /gaspi; el front lee
+    ?of=SPF-XXXX y abre el lote). La base se configura con 'base_url' en
+    notificaciones.json; por defecto, localhost. Sin lote, devuelve ''."""
+    if not lote:
+        return ""
+    cfg = _config() or {}
+    base = (cfg.get("base_url") or "http://localhost:5000").rstrip("/")
+    return f"{base}/gaspi/?of={quote(str(lote))}"
 
 
 def _esc(s):
@@ -165,5 +263,5 @@ def _esc(s):
 if __name__ == "__main__":
     # Prueba manual:  python mailer.py
     print("configurado:", configurado())
-    ok, det = enviar("Prueba de ARIANA", "<b>Funciona el envio de notificaciones.</b>")
+    ok, det = enviar("Prueba", "<b>Funciona el envio de notificaciones.</b>")
     print(ok, det)
